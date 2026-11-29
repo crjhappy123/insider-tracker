@@ -15,6 +15,20 @@ the app shell, theme/CSS and the leaderboard windowing are shared
 other page shows. The top bar's clock shows the page's market (美东 or 北京) and
 whether it is open; exchange holidays aren't known to it.
 
+## Daily K-line panel
+
+Click any ticker on any page to open its daily chart in a side panel (a bottom sheet
+on phones) without leaving the site: candles, volume, MA5/20/60, and this site's own
+data on top — insider buys (▲内, plus their average price as a dashed line), the
+AI-leaderboard entry (▲榜) and bloggers' calls (● colored by stance), each listed
+under the chart. A股 candles are red-up, US green-up. Links like `/yt#k=NVDA` open
+the panel directly; 复制代码 in the panel copies the ticker.
+
+`public/chart.js` draws it with TradingView Lightweight Charts (Apache-2.0, from
+jsDelivr, loaded on first open). Data comes from `/api/chart?symbol=` (`functions/
+_chart.js`): ~400 daily bars from Yahoo (US) or 东方财富 (A股, 前复权), each falling
+back to the other — 东方财富 also lists US stocks — edge-cached 30 minutes.
+
 ## For AI agents and scheduled tasks
 
 `/digest` returns the whole site as one Markdown document (`functions/_digest.js`):

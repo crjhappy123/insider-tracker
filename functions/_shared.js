@@ -56,9 +56,10 @@ export const PAGE_SCRIPT = `<script>
     try{localStorage.setItem('theme',next);}catch(e){}
   });
 
-  // Click a ticker to copy it. Delegated from the document (not the table) so the
-  // same handler covers all three places a ticker renders: the table, the AI
-  // report picks, and the leaderboard rows.
+  // Click a ticker to open its daily K-line panel (public/chart.js). Anything that
+  // isn't a chartable symbol (a company name, or a click before chart.js loads) is
+  // copied instead. Delegated from the document (not the table) so the same
+  // handler covers every place a ticker renders: tables, AI picks, leaderboards.
   function copyText(text){
     if(navigator.clipboard&&navigator.clipboard.writeText)
       return navigator.clipboard.writeText(text);
@@ -80,6 +81,7 @@ export const PAGE_SCRIPT = `<script>
     var old=el.querySelector('.copied'); if(old)old.remove();
     var text=(el.getAttribute('data-copy')||el.textContent||'').trim();
     if(!text||text==='\\u2014')return; // the "—" placeholder isn't a ticker
+    if(window.RudyChart&&window.RudyChart.open(text))return;
     copyText(text).then(function(){
       var tick=document.createElement('span');
       tick.className='copied'; tick.textContent='✓';
@@ -359,6 +361,64 @@ tbody tr.mc-mid   .mcap{color:var(--mc-mid)}
 .disclaimer b{color:var(--ink2);display:block;text-transform:uppercase;letter-spacing:.08em;font-size:.68rem;margin-bottom:.4rem}
 .disclaimer p{margin:0 0 .5rem}
 .disclaimer p:last-child{margin:0}
+/* ---- K-line panel (public/chart.js): a right-hand drawer, a bottom sheet on phones ---- */
+html.kd-open{overflow:hidden}
+.kd-root[hidden]{display:none}
+.kd-backdrop{position:fixed;inset:0;z-index:60;background:rgba(10,12,16,.4);animation:kd-fade .15s ease-out}
+.kd{position:fixed;z-index:61;top:0;right:0;bottom:0;width:min(780px,100vw);display:flex;flex-direction:column;gap:.65rem;
+  padding:1rem 1.25rem 1.2rem;overflow-y:auto;background:var(--surface);border-left:1px solid var(--border);
+  box-shadow:-14px 0 36px rgba(0,0,0,.14);animation:kd-in .18s ease-out;outline:none}
+@keyframes kd-in{from{transform:translateX(28px)}to{transform:none}}
+@keyframes kd-up{from{transform:translateY(36px)}to{transform:none}}
+@keyframes kd-fade{from{opacity:0}to{opacity:1}}
+.kd-head{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.kd-title{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap;min-width:0}
+.kd-sym{font-size:1.35rem;font-weight:800;letter-spacing:.01em}
+.kd-name{font-size:.9rem;color:var(--ink2)}
+.kd-mkt{padding:.08rem .45rem;border-radius:6px;font-size:.7rem;font-weight:700;color:var(--accent);background:var(--accent-soft)}
+.kd-actions{margin-left:auto;display:flex;align-items:center;gap:.4rem}
+.kd-btn{padding:.38rem .7rem;font-size:.8rem;font-weight:600;color:var(--ink2);background:var(--plane);
+  border:1px solid var(--border);border-radius:8px;text-decoration:none;cursor:pointer}
+.kd-btn:hover{color:var(--accent);border-color:var(--accent);filter:none}
+.kd-x{width:34px;height:34px;padding:0;font-size:1.35rem;line-height:1;color:var(--ink2);background:transparent;border-radius:8px}
+.kd-x:hover{background:var(--hover);filter:none}
+.kd-quote{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.kd-last{font-size:1.6rem;font-weight:800}
+.kd-chg{font-weight:700}
+.kd-date{font-size:.78rem;color:var(--muted)}
+.kd-tools{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.kd-seg{display:inline-flex;gap:.2rem;padding:.2rem;background:var(--plane);border:1px solid var(--border);border-radius:10px}
+.kd-seg button{padding:.3rem .75rem;font-size:.8rem;font-weight:600;color:var(--ink2);background:transparent;border-radius:8px}
+.kd-seg button.on{color:#fff;background:var(--accent)}
+.kd-legend{font-size:.76rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.kd-chart{position:relative;flex:none;height:420px}
+.kd-msg{display:grid;place-items:center;height:100%;padding:1rem;font-size:.9rem;color:var(--muted);text-align:center}
+.kd-keys{display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:.72rem;color:var(--muted)}
+.kd-keys i{display:inline-block;width:.9rem;height:2px;margin-right:.3rem;vertical-align:middle}
+.kd-sec h4{margin:.5rem 0 .35rem;font-size:.9rem}
+.kd-sec h4 span{margin-left:.4rem;font-size:.75rem;font-weight:500;color:var(--muted)}
+.kd-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .6rem;padding:.48rem 0;border-top:1px solid var(--border);
+  font-size:.82rem;line-height:1.55}
+.kd-d{min-width:3.2em;color:var(--muted);font-variant-numeric:tabular-nums}
+.kd-num{color:var(--ink2);font-variant-numeric:tabular-nums}
+.kd-row b{margin-left:auto;font-variant-numeric:tabular-nums}
+.kd-row a{font-weight:600;color:var(--ink);text-decoration:none}
+.kd-row a:hover{color:var(--accent)}
+.kd-st{padding:.04rem .4rem;border-radius:6px;font-size:.7rem;font-weight:700}
+.kd-st.bull{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent)}
+.kd-st.bear{color:var(--sell);background:color-mix(in srgb,var(--sell) 14%,transparent)}
+.kd-st.flat{color:var(--muted);background:var(--glass)}
+.kd-pn{font-weight:700;color:var(--accent)}
+.kd-why{flex-basis:100%;color:var(--ink2)}
+.kd-foot{margin-top:auto;padding-top:.4rem;font-size:.7rem;color:var(--muted)}
+@media (max-width:700px){
+  .kd{top:auto;left:0;width:100vw;height:90vh;padding:.9rem .9rem 1.1rem;border-left:none;border-top:1px solid var(--border);
+    border-radius:16px 16px 0 0;animation-name:kd-up}
+  .kd-chart{height:320px}
+  .kd-sym{font-size:1.15rem}
+  .kd-actions{margin-left:0;width:100%}
+  .kd-x{margin-left:auto}
+}
 `;
 
 // Stroke icons (Feather-style), drawn in currentColor.
@@ -442,6 +502,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
+<script src="/chart.js?v=1" defer></script>
 </body></html>`;
 }
 
@@ -652,18 +713,23 @@ export function parseFilters(url) {
 // Serve GETs from Cloudflare's edge cache when possible, so repeated/burst
 // traffic is absorbed at the edge and never reaches D1. Data changes ~daily, so
 // a short TTL is plenty fresh. This is the main app-level DDoS mitigation.
-export async function serveCached(context, contentType, build) {
+//
+// `build` returns the body, or {body, sMaxAge} to pick the edge TTL per response
+// (e.g. cache a failed upstream fetch briefly and a good one for longer).
+export async function serveCached(context, contentType, build, sMaxAge = 300) {
   const { request } = context;
   const cache = caches.default;
   const cached = await cache.match(request);
   if (cached) return cached;
 
-  const body = await build();
+  const out = await build();
+  const body = typeof out === "string" ? out : out.body;
+  const ttl = typeof out === "string" ? sMaxAge : out.sMaxAge ?? sMaxAge;
   const resp = new Response(body, {
     headers: {
       "content-type": contentType,
       // s-maxage: edge cache TTL; max-age: browser TTL.
-      "cache-control": "public, max-age=60, s-maxage=300",
+      "cache-control": `public, max-age=60, s-maxage=${ttl}`,
       "access-control-allow-origin": "*",
     },
   });

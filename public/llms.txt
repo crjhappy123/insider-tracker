@@ -18,5 +18,6 @@
 
 - [/api/transactions](https://www.rudystock.com/api/transactions): 美股逐笔内部人买入（参数 ticker、insider、min_value、min_market_cap、limit）。
 - [/api/cn/transactions](https://www.rudystock.com/api/cn/transactions): A股逐笔董监高增持（同上）。
+- [/api/chart?symbol=AAPL](https://www.rudystock.com/api/chart?symbol=AAPL): 单只股票约 400 个交易日的日K（开高低收量），加上本站对它的内部人买入、AI 榜单和近 30 天博主观点；A股用 6 位代码（如 600519）。
 
 内容由公开披露数据和 AI 整理生成，不构成投资建议。
