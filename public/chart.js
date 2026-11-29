@@ -13,6 +13,7 @@
   var CN_RE = /^\d{6}$/;
   var RANGES = [["3月", 63], ["6月", 126], ["1年", 250], ["全部", 0]];
   var MAS = [[5, "#f59e0b"], [20, "#a855f7"], [60, "#06b6d4"]];
+  var MAX_CALLS = 20; // blogger calls listed under the chart (all of them are marked on it)
 
   var libPromise = null;
   var root = null;
@@ -474,8 +475,10 @@
         (b.rating ? " · " + esc(b.rating) : "") + "</div></section>";
     }
     if (data.calls && data.calls.length) {
-      html += '<section class="kd-sec"><h4>博主观点<span>近 30 天</span></h4>' +
-        data.calls.slice().reverse().map(function (cl) {
+      var n = data.calls.length;
+      html += '<section class="kd-sec"><h4>博主观点<span>近 30 天 · ' +
+        (n > MAX_CALLS ? "最近 " + MAX_CALLS + " 条，共 " + n + " 条" : n + " 条") + "</span></h4>" +
+        data.calls.slice(-MAX_CALLS).reverse().map(function (cl) {
           var cls = cl.stance === "看多" ? "bull" : cl.stance === "看空" ? "bear" : "flat";
           return '<div class="kd-row"><span class="kd-d">' + esc(String(cl.date).slice(5)) + "</span>" +
             '<a href="https://www.youtube.com/watch?v=' + encodeURIComponent(cl.video_id) + '" target="_blank" rel="noopener">' + esc(cl.channel) + "</a>" +

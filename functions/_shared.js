@@ -502,7 +502,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=1" defer></script>
+<script src="/chart.js?v=2" defer></script>
 </body></html>`;
 }
 
