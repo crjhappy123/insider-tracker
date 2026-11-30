@@ -19,6 +19,7 @@ from app.db import SessionLocal, init_db
 from app.models import Transaction
 from scraper.edgar import daily_form4_filings, fetch_filing_transactions
 from scraper.marketcap import estimate_market_cap
+from scraper.sanity import plausible
 
 # Skip companies below this estimated market cap. 0 disables the filter.
 MIN_MARKET_CAP = float(os.environ.get("MIN_MARKET_CAP", "100000000"))  # $100M
@@ -71,6 +72,9 @@ def ingest_day(day: date) -> int:
                 continue
 
             for row in rows:
+                # A mistyped price or year would swamp every total on the site.
+                if not plausible(row.trade_date, day, mktcap):
+                    continue
                 stmt = (
                     sqlite_insert(Transaction)
                     .values(

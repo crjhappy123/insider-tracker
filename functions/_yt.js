@@ -107,6 +107,7 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
 .mblock p{margin:0;font-size:.9rem;line-height:1.75;color:var(--ink2)}
 .mblock ul{margin:0;padding-left:1.15rem;font-size:.88rem;line-height:1.7;color:var(--ink2)}
 .mblock li+li{margin-top:.3rem}
+.mblock.risk h3{color:var(--sell)}
 .sectors{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:.6rem}
 .sector{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .45rem;padding:.65rem .8rem;
   border:1px solid var(--border);border-radius:10px;font-size:.85rem;line-height:1.55}
@@ -151,6 +152,8 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
 .bside.bull{color:var(--buy)}
 .bside.bear{color:var(--sell)}
 .bside.split{color:var(--ink2)}
+.bside{display:flex;align-items:center;gap:.45rem}
+.bside::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:currentColor}
 .rec{padding:.7rem .85rem;margin-bottom:.5rem;border:1px solid var(--border);border-radius:10px}
 .rec-head{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.3rem}
 .rec-head .ticker{display:inline-block;font-size:1.02rem}
@@ -286,13 +289,40 @@ function dateNav(path, dates, sel, keep = {}) {
     `${arrow(newer, "next", "后一天")}</div>`;
 }
 
-function parseStocks(raw) {
+// Codes the video model got wrong, keyed by the wrong code. ANTH is Anthera
+// Pharmaceuticals (pink sheets); a blogger talking about Anthropic means ANT.
+const TICKER_FIXES = { ANTH: { name: /anthropic/i, ticker: "ANT" } };
+
+function fixTicker(s) {
+  const fix = TICKER_FIXES[String(s.ticker || "").toUpperCase()];
+  return fix && fix.name.test(s.name || "") ? { ...s, ticker: fix.ticker } : s;
+}
+
+// One video's stock calls, with tickers fixed and a stock listed twice merged
+// into its first entry (both price notes and reasons kept).
+export function parseStocks(raw) {
+  let stocks;
   try {
-    const stocks = JSON.parse(raw || "[]");
-    return Array.isArray(stocks) ? stocks.filter((s) => s && (s.ticker || s.name)) : [];
+    stocks = JSON.parse(raw || "[]");
   } catch {
     return [];
   }
+  if (!Array.isArray(stocks)) return [];
+  const byKey = new Map();
+  for (const s of stocks) {
+    if (!s || !(s.ticker || s.name)) continue;
+    const call = fixTicker(s);
+    const key = String(call.ticker || call.name).toUpperCase();
+    const first = byKey.get(key);
+    if (!first) {
+      byKey.set(key, { ...call });
+      continue;
+    }
+    const join = (a, b) => [a, b].filter(Boolean).filter((x, i, xs) => xs.indexOf(x) === i).join("；");
+    first.price_note = join(first.price_note, call.price_note);
+    first.reason = join(first.reason, call.reason);
+  }
+  return [...byKey.values()];
 }
 
 // A stock call's 0-100 score, or null for calls analyzed before scores existed.
@@ -392,11 +422,12 @@ export function renderMainPage({ f, dates, sel, channels, videos }) {
         <span><b>${creators}</b> 位博主</span>
         <span><b>${calls.length}</b> 条个股观点</span>
         <span class="ds-mood">大盘态度 ${stanceTag("看多", `看多 ${counts.看多}`)}${stanceTag("中性", `中性 ${counts.中性}`)}${stanceTag("看空", `看空 ${counts.看空}`)}</span>
-        <a class="ds-link" href="${esc(href("/yt/macro", { date: sel }))}">当日宏观报告 →</a>
+        <a class="ds-link" href="${esc(href("/yt/macro", { date: sel }))}">看当天的宏观报告</a>
       </div>`
     : "";
 
   const body = `
+<div class="page-head"><h1>个股观点</h1><span class="tag">博主在视频里明确表态的个股，按看好程度排序</span></div>
 <form class="toolbar" method="get" action="/yt">
   ${dateNav("/yt", dates, sel, { channel: f.channel, q: f.q })}
   <select name="channel" class="tb-select" aria-label="博主" onchange="this.form.submit()">
@@ -411,7 +442,7 @@ ${stats}
 </tr></thead><tbody>${
     calls.length
       ? calls.map(callRow).join("")
-      : `<tr class="none"><td colspan="5" class="empty">暂无数据</td></tr>`
+      : `<tr class="none"><td colspan="5" class="empty">这一天没有博主点评个股。换个日期或博主看看。</td></tr>`
   }</tbody></table></div>
 ${
   shown.length
@@ -435,20 +466,20 @@ export function renderMacroPage({ dates, sel, report, videos }) {
   const creators = new Set(videos.map((v) => v.channel_id)).size;
 
   const head = `<div class="page-head">
-  <h1>宏观总结</h1>
+  <h1>宏观报告</h1>
   ${sel ? `<span class="date-badge">${monthDay(sel)}</span>` : ""}
   <form class="toolbar" method="get" action="/yt/macro">${dateNav("/yt/macro", dates, sel)}</form>
 </div>`;
 
   if (!report && !videos.length) {
-    return page("yt-macro", "宏观报告", `${head}<div class="blank">这一天暂无博主观点</div>`);
+    return page("yt-macro", "宏观报告", `${head}<div class="blank">这一天没有博主发视频。换个日期看看。</div>`);
   }
 
   const para = (t) => (t ? `<p>${esc(t)}</p>` : "");
   const list = (a) =>
     Array.isArray(a) && a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  const block = (title, inner, wide = false) =>
-    inner ? `<section class="card mblock${wide ? " wide" : ""}"><h3>${title}</h3>${inner}</section>` : "";
+  const block = (title, inner, wide = false, cls = "") =>
+    inner ? `<section class="card mblock${wide ? " wide" : ""}${cls ? ` ${cls}` : ""}"><h3>${title}</h3>${inner}</section>` : "";
   const sectors =
     Array.isArray(content.sectors) && content.sectors.length
       ? `<div class="sectors">${content.sectors
@@ -460,7 +491,7 @@ export function renderMacroPage({ dates, sel, report, videos }) {
           .join("")}</div>`
       : "";
 
-  const meta = videos.length ? `${videos.length} 个视频 · ${creators} 位博主` : "";
+  const meta = videos.length ? `${creators} 位博主的 ${videos.length} 个视频` : "";
   const hero = `<section class="card macro-hero">
   <div class="mh-top">${report ? stanceTag(report.stance, `整体${report.stance || "中性"}`) : ""}<span class="mh-meta">${meta}</span></div>
   ${
@@ -473,13 +504,13 @@ export function renderMacroPage({ dates, sel, report, videos }) {
 
   const grid = report
     ? `<div class="macro-grid">
-  ${block("📈 大盘与指数", para(content.market))}
-  ${block("🏦 宏观与政策", para(content.macro))}
-  ${block("🧭 板块与主题", sectors, true)}
-  ${block("🤝 博主共识", list(content.consensus))}
-  ${block("⚖️ 主要分歧", list(content.divergence))}
-  ${block("⚠️ 风险提示", list(content.risks))}
-  ${block("📅 接下来关注", list(content.watch))}
+  ${block("大盘与指数", para(content.market))}
+  ${block("宏观与政策", para(content.macro))}
+  ${block("板块与主题", sectors, true)}
+  ${block("博主共识", list(content.consensus))}
+  ${block("主要分歧", list(content.divergence))}
+  ${block("风险提示", list(content.risks), false, "risk")}
+  ${block("接下来关注", list(content.watch))}
 </div>`
     : "";
 
@@ -497,7 +528,7 @@ export function renderMacroPage({ dates, sel, report, videos }) {
   const foot = report
     ? `<div class="report-foot">由 ${esc(report.model || "Gemini")} 根据当天 ${report.video_count} 个视频的观点汇总生成${
         late ? `；之后新增的 ${late} 个视频会在下次更新时并入` : ""
-      } · 仅供参考，非投资建议</div>`
+      }。仅供参考，不构成投资建议。</div>`
     : "";
 
   return page("yt-macro", "宏观报告", head + hero + grid + voices + foot);
@@ -615,9 +646,11 @@ function heatTile(st, r, W, H, boxPx) {
   const tally = `看多 ${st.bull} · 看空 ${st.bear}${st.flat ? ` · 中性 ${st.flat}` : ""}`;
   const meta = tally + (st.avgScore != null ? ` · ${st.avgScore}分` : "");
   const named = st.name && st.name !== st.label;
-  const fs = Math.round(Math.max(11, Math.min(40, (tw - 18) / textEm(st.label), th * 0.34)));
-  const showName = named && tw - 12 >= textEm(st.name) * 12 && th >= fs + 34;
-  const showMeta = tw - 12 >= textEm(meta) * 11 && th >= fs + (showName ? 18 : 0) + 30;
+  const fit = Math.min(40, (tw - 18) / textEm(st.label), th * 0.34);
+  const showLabel = fit >= 10;
+  const fs = Math.round(Math.max(10, fit));
+  const showName = showLabel && named && tw - 12 >= textEm(st.name) * 12 && th >= fs + 34;
+  const showMeta = showLabel && tw - 12 >= textEm(meta) * 11 && th >= fs + (showName ? 18 : 0) + 30;
   const title = [
     `${st.label}${named ? ` ${st.name}` : ""}`,
     tally + (st.avgScore != null ? ` · 平均 Score ${st.avgScore}` : ""),
@@ -625,7 +658,7 @@ function heatTile(st, r, W, H, boxPx) {
   ].join("\n");
   return `<a class="ht${strong ? " strong" : ""}" href="${esc(href("/yt", { date: st.latest, q: st.label }))}"
     style="${pos};background:${bg}" title="${esc(title)}">
-    <span class="ht-tk" style="font-size:${fs}px">${esc(st.label)}</span>${
+    ${showLabel ? `<span class="ht-tk" style="font-size:${fs}px">${esc(st.label)}</span>` : ""}${
       showName ? `<span class="ht-name">${esc(st.name)}</span>` : ""
     }${showMeta ? `<span class="ht-meta">${esc(meta)}</span>` : ""}</a>`;
 }
@@ -672,15 +705,15 @@ export function renderHeatPage({ f, dates, sel, start, videos }) {
   ${f.range === "w" ? '<input type="hidden" name="range" value="w">' : ""}
   <div class="seg">${seg("d", "当日")}${seg("w", `近 ${WEEK_DAYS} 日`)}</div>
 </form>`;
-  const head = `<div class="page-head"><h1>热力图</h1><span class="tag">博主点名的个股 · 面积看人数，颜色看多空</span></div>`;
+  const head = `<div class="page-head"><h1>热力图</h1><span class="tag">博主点名的个股，面积看人数，颜色看多空</span></div>`;
 
   if (!tiles.length) {
-    return page("yt-heat", "热力图", `${head}${toolbar}<div class="blank">当前日期无数据</div>`);
+    return page("yt-heat", "热力图", `${head}${toolbar}<div class="blank">这段时间没有博主点评个股。换个日期看看。</div>`);
   }
 
   const side = (key, title) =>
     board[key].length ? `<div class="bside ${key}">${title}</div>${board[key].map(renderRec).join("")}` : "";
-  const sides = side("bull", "🟢 看多") + side("bear", "🔴 看空") + side("split", "⚖️ 分歧");
+  const sides = side("bull", "看多") + side("bear", "看空") + side("split", "多空分歧");
 
   const body = `${head}${toolbar}
 <div class="card heat">${heatBox(tiles, 160, 100, "wide", 1000)}${heatBox(tiles, 90, 130, "tall", 320)}</div>
@@ -689,9 +722,9 @@ export function renderHeatPage({ f, dates, sel, start, videos }) {
   <span><i style="background:var(--sell)"></i>看空居多</span>
   <span><i style="background:color-mix(in srgb,#e0a92e 45%,var(--thead))"></i>多空各半</span>
   <span><i style="background:var(--thead);border:1px solid var(--border)"></i>仅中性</span>
-  <span>面积 = 表态的博主数 · 点格子看观点 · ${esc(range)}</span>
+  <span>面积表示表态的博主数，点格子看他们的观点。${esc(range)}</span>
 </div>
-<section class="card board"><h3>🏆 博主推荐榜<span class="board-range">${esc(range)}</span></h3>
+<section class="card board"><h3>博主推荐榜<span class="board-range">${esc(range)}</span></h3>
   ${sides || `<div class="empty">这段时间没有博主明确看多或看空个股。</div>`}
 </section>`;
   return page("yt-heat", "热力图", body);

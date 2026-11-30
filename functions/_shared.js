@@ -81,6 +81,7 @@ export const PAGE_SCRIPT = `<script>
     var old=el.querySelector('.copied'); if(old)old.remove();
     var text=(el.getAttribute('data-copy')||el.textContent||'').trim();
     if(!text||text==='\\u2014')return; // the "—" placeholder isn't a ticker
+    if(el.closest('summary'))e.preventDefault();
     if(window.RudyChart&&window.RudyChart.open(text))return;
     copyText(text).then(function(){
       var tick=document.createElement('span');
@@ -148,14 +149,14 @@ const LIGHT = `color-scheme:light;
   --hover:rgba(15,23,42,.045); --thead:#f1f3f8;
   --ink:#1c1f26; --ink2:#4a4f5a; --muted:#8b909b;
   --border:#e5e7ee; --zebra:rgba(15,23,42,.022);
-  --buy:#16a34a; --sell:#dc2626; --accent:#3b6cf6; --accent-soft:rgba(59,108,246,.1);
-  --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.03);`;
+  --buy:#15803d; --sell:#dc2626; --accent:#2f5bea; --accent-soft:rgba(47,91,234,.09);
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 2px 8px rgba(16,24,40,.04);`;
 const DARK = `color-scheme:dark;
   --plane:#0e1014; --surface:#161920; --side:#12151b; --glass:rgba(255,255,255,.035);
   --hover:rgba(255,255,255,.05); --thead:#1c2029;
   --ink:#eceef3; --ink2:#b4b9c4; --muted:#7d8390;
   --border:rgba(255,255,255,.08); --zebra:rgba(255,255,255,.022);
-  --buy:#22c55e; --sell:#ef4444; --accent:#5b8cff; --accent-soft:rgba(91,140,255,.15);
+  --buy:#2fbf62; --sell:#ef4444; --accent:#6d95ff; --accent-soft:rgba(109,149,255,.14);
   --shadow:none;`;
 
 // The full stylesheet, shared by every page so they read as one site. Market-cap
@@ -171,13 +172,15 @@ html[data-theme="dark"]{${DARK}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(--plane);
   font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* ---- app shell: top bar + sidebar ---- */
 .topbar{position:sticky;top:0;z-index:30;height:60px;display:flex;align-items:center;gap:1rem;
   padding:0 clamp(.9rem,2vw,1.5rem);background:var(--surface);border-bottom:1px solid var(--border)}
 .brand{display:flex;align-items:center;gap:.6rem;font-size:1.2rem;font-weight:800;letter-spacing:-.01em;
   color:var(--ink);text-decoration:none;white-space:nowrap}
 .brand-mark{width:32px;height:32px;flex:none;border-radius:10px;display:grid;place-items:center;color:#fff;
-  background:linear-gradient(135deg,var(--accent),#8b5cf6)}
+  background:var(--accent)}
 .top-right{margin-left:auto;display:flex;align-items:center;gap:.75rem}
 .mclock{display:flex;align-items:center;gap:.45rem;font-size:.8rem;color:var(--muted);white-space:nowrap;
   font-variant-numeric:tabular-nums}
@@ -224,17 +227,18 @@ body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(
   .nav-item svg{display:none}
 }
 /* ---- components ---- */
-.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.tablecard{border-radius:14px;box-shadow:var(--shadow)}
 .tag{color:var(--muted);font-size:.82rem}
-/* KPI tiles */
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.9rem;margin-bottom:1.1rem}
-.kpi .tile{padding:1rem 1.15rem;background:var(--surface);border:1px solid var(--border);border-radius:14px;
-  box-shadow:var(--shadow)}
-.tile-label{font-size:.72rem;letter-spacing:.04em;color:var(--muted);margin-bottom:.4rem;font-weight:600}
-.tile-value{font-size:1.65rem;font-weight:800;letter-spacing:-.02em;line-height:1}
-.tile-sub{font-size:.74rem;color:var(--ink2);margin-top:.45rem}
-/* filters */
-form.filters{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;padding:1rem 1.15rem;margin-bottom:1.1rem}
+/* The page's lead sentence: the week's money, in large tabular figures. */
+.headline{max-width:46em;margin:-.2rem 0 .35rem;font-size:clamp(1.12rem,1.6vw,1.38rem);line-height:1.6;
+  font-weight:500;color:var(--ink2);text-wrap:pretty}
+.headline b{font-size:1.18em;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.headline b.up{color:var(--buy)}
+.headline .ticker{display:inline;font-size:1.05em}
+.headline-sub{margin:0 0 1.4rem;font-size:.8rem;color:var(--muted)}
+/* filters: a plain row above the table, not another card */
+form.filters{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;margin:1.4rem 0 .9rem}
 .filters label{display:flex;flex-direction:column;font-size:.72rem;font-weight:600;color:var(--muted);gap:.35rem}
 input,select{padding:.5rem .7rem;font-size:.9rem;color:var(--ink);background:var(--surface);
   border:1px solid var(--border);border-radius:10px;font-family:inherit}
@@ -282,16 +286,31 @@ td.tk{line-height:1.2}
 tbody tr.buy td:first-child{box-shadow:inset 3px 0 0 var(--buy)}
 .empty{text-align:center;padding:2.5rem;color:var(--muted)}
 .count{font-size:.78rem;color:var(--muted);margin:.2rem 0 .6rem}
-.report{padding:1.1rem 1.25rem;margin-bottom:1.1rem;border-left:3px solid var(--accent)}
-.report-head{font-size:.95rem;font-weight:700;margin-bottom:.5rem}
-.report-body{font-size:.9rem;line-height:1.5;color:var(--ink2);white-space:pre-wrap;margin-bottom:.4rem}
-.report-foot{font-size:.68rem;color:var(--muted);margin-top:.6rem}
-.picks{display:grid;gap:.55rem;margin-top:.4rem}
-.pick{padding:.6rem .75rem;border:1px solid var(--border);border-radius:10px;background:var(--glass)}
-.pick-head{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.3rem}
-.pick-co{font-size:.82rem;color:var(--ink2)}
-.pick-rating{font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-.pick-comment{font-size:.85rem;line-height:1.5;color:var(--ink);white-space:pre-wrap}
+h2{margin:0;font-size:1rem;font-weight:700}
+.report{padding:1.05rem 1.25rem .9rem;margin-bottom:1rem}
+.report-head{display:flex;align-items:baseline;gap:.6rem;margin-bottom:.45rem}
+.report-head .dim{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.report-body{max-width:56em;margin:0 0 .7rem;font-size:.9rem;line-height:1.65;color:var(--ink2)}
+.report-foot{font-size:.7rem;color:var(--muted);margin-top:.7rem}
+.picks{border-top:1px solid var(--border)}
+.pick{border-bottom:1px solid var(--border)}
+.pick>summary{display:grid;grid-template-columns:4.6rem minmax(0,11rem) auto minmax(0,1fr) 1rem;align-items:center;
+  gap:.75rem;padding:.55rem .1rem;cursor:pointer;list-style:none}
+.pick>summary::-webkit-details-marker{display:none}
+.pick>summary::after{content:"";width:.42rem;height:.42rem;justify-self:end;border-right:1.5px solid var(--muted);
+  border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+.pick[open]>summary::after{transform:rotate(45deg)}
+.pick>summary:hover{background:var(--glass)}
+.pick-co{font-size:.82rem;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-co small{margin-left:.35rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.pick-gist{font-size:.85rem;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-comment{max-width:60em;padding:.1rem .1rem .8rem 5.35rem;font-size:.84rem;line-height:1.65;color:var(--ink2);
+  white-space:pre-wrap}
+@media (max-width:760px){
+  .pick>summary{grid-template-columns:auto minmax(0,1fr) auto 1rem;gap:.2rem .6rem}
+  .pick-gist{grid-column:1/-1;grid-row:2;white-space:normal;color:var(--ink2);font-size:.82rem}
+  .pick-comment{padding-left:0}
+}
 .ai{display:inline-flex;align-items:center;gap:.35rem;padding:.12rem .45rem;border-radius:6px;
   font-weight:700;font-size:.72rem;cursor:help;vertical-align:middle}
 .ai .ai-n{min-width:1.3rem;text-align:center;font-variant-numeric:tabular-nums}
@@ -306,15 +325,15 @@ tbody tr.buy td:first-child{box-shadow:inset 3px 0 0 var(--buy)}
 .ai[data-detail].open::after{transform:rotate(90deg)}
 tr.detail>td{white-space:normal;background:var(--surface);color:var(--ink2);
   font-size:.8rem;line-height:1.5;padding:.55rem .95rem}
-tr.detail .r{color:var(--ink);font-weight:700;text-transform:uppercase;letter-spacing:.04em;
-  font-size:.68rem;margin-right:.5rem}
+tr.detail .r{color:var(--ink);font-weight:700;font-size:.74rem;margin-right:.5rem}
 /* AI leaderboard (pure-CSS tabs) */
-.lb{padding:1.1rem 1.25rem;margin-bottom:1.1rem;overflow-x:auto}
+.lb{padding:1.05rem 1.25rem;margin-bottom:1rem;overflow-x:auto}
 .lb>input{position:absolute;opacity:0;pointer-events:none}
-.lb-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-size:.95rem;font-weight:700;margin-bottom:.7rem;flex-wrap:wrap}
+.lb-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.7rem;flex-wrap:wrap}
 .lb-tabs{display:flex;gap:.3rem}
-.lb-tab{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);
-  padding:.3rem .7rem;border:1px solid var(--border);border-radius:8px;cursor:pointer}
+.lb-tab{font-size:.8rem;font-weight:600;color:var(--muted);min-width:2.2rem;text-align:center;
+  padding:.25rem .6rem;border:1px solid var(--border);border-radius:8px;cursor:pointer}
+.lb>input:focus-visible~.lb-head .lb-tabs{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}
 .lb-tab:hover{color:var(--ink)}
 #lb-d:checked~.lb-head .lb-tab-d,#lb-w:checked~.lb-head .lb-tab-w,
 #lb-q:checked~.lb-head .lb-tab-q,#lb-y:checked~.lb-head .lb-tab-y{
@@ -326,7 +345,7 @@ tr.detail .r{color:var(--ink);font-weight:700;text-transform:uppercase;letter-sp
   grid-template-columns:1.4rem minmax(6rem,1fr) auto 5.5rem 4.5rem 4rem 4.75rem;
   align-items:center;gap:.6rem;padding:.4rem .5rem;border-radius:8px}
 .lb-row:hover{background:var(--glass)}
-.lb-colhead{color:var(--muted);font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;
+.lb-colhead{color:var(--muted);font-size:.72rem;
   padding-bottom:.15rem;border-bottom:1px solid var(--border);border-radius:0}
 .lb-colhead:hover{background:none}
 .lb-rank{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.8rem;text-align:right}
@@ -340,12 +359,10 @@ tr.detail .r{color:var(--ink);font-weight:700;text-transform:uppercase;letter-sp
 .lb-gain.down{color:var(--sell)}
 .lb-gain.dim{color:var(--muted);font-weight:400}
 .lb-val{font-size:.8rem;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
-/* Market-cap tiers: whole-row background tint so big caps jump out. */
-:root{--mc-mega:#e0a92e;--mc-large:var(--accent);--mc-mid:#2bb3a3;--mc-small:#8a8a8a;--mc-micro:var(--border)}
-tbody tr.mc-mega  td{background:color-mix(in srgb,var(--mc-mega) 26%,transparent)}
-tbody tr.mc-large td{background:color-mix(in srgb,var(--mc-large) 18%,transparent)}
-tbody tr.mc-mid   td{background:color-mix(in srgb,var(--mc-mid) 10%,transparent)}
-tbody tr.mc-micro,tbody tr.mc-unknown{opacity:.5}
+/* Market-cap tiers: a left stripe and coloured cap text. Rows stay neutral so the
+   green/red of money and the AI pills are the only fills in the table. */
+:root{--mc-mega:#c8911c;--mc-large:var(--accent);--mc-mid:#1f9e8f;--mc-small:#9aa0aa;--mc-micro:var(--border)}
+tbody tr.mc-micro,tbody tr.mc-unknown{color:var(--muted)}
 tbody tr.mc-mega  td:first-child{box-shadow:inset 3px 0 0 var(--mc-mega)}
 tbody tr.mc-large td:first-child{box-shadow:inset 3px 0 0 var(--mc-large)}
 tbody tr.mc-mid   td:first-child{box-shadow:inset 3px 0 0 var(--mc-mid)}
@@ -354,13 +371,52 @@ tbody tr.mc-micro td:first-child,tbody tr.mc-unknown td:first-child{box-shadow:i
 tbody tr.mc-mega  .mcap{color:var(--mc-mega);font-weight:700}
 tbody tr.mc-large .mcap{color:var(--mc-large);font-weight:600}
 tbody tr.mc-mid   .mcap{color:var(--mc-mid)}
-.legend{display:flex;gap:.9rem;flex-wrap:wrap;font-size:.68rem;color:var(--muted);margin:.2rem 0 .6rem}
+.legend{display:flex;gap:.4rem .9rem;flex-wrap:wrap;font-size:.72rem;color:var(--muted);margin:0 0 .6rem}
 .legend .k{display:inline-flex;align-items:center;gap:.3rem}
-.legend .sw{width:.7rem;height:.7rem;border-radius:2px;display:inline-block}
-.disclaimer{margin-top:1.4rem;padding:1.1rem 1.25rem;font-size:.72rem;line-height:1.6;color:var(--muted)}
-.disclaimer b{color:var(--ink2);display:block;text-transform:uppercase;letter-spacing:.08em;font-size:.68rem;margin-bottom:.4rem}
+.legend .sw{width:3px;height:.85rem;border-radius:2px;display:inline-block}
+.disclaimer{max-width:60em;margin-top:2rem;padding-top:1rem;border-top:1px solid var(--border);font-size:.72rem;
+  line-height:1.65;color:var(--muted)}
+.disclaimer b{color:var(--ink2);display:block;font-size:.76rem;margin-bottom:.4rem}
 .disclaimer p{margin:0 0 .5rem}
 .disclaimer p:last-child{margin:0}
+/* Phones: each insider row becomes a compact entry (code and amount first),
+   since a 9-column table only shows date, code and name at 375px. */
+@media (max-width:640px){
+  .tablecard:has(table.ins){overflow:visible}
+  table.ins thead{display:none}
+  table.ins,table.ins tbody{display:block}
+  table.ins tbody tr:not(.detail){display:grid;grid-template-columns:auto auto auto minmax(0,1fr);
+    grid-template-areas:"tk tk tk val" "co co co aic" "dt ic bc px";gap:.2rem .7rem;align-items:center;
+    padding:.7rem .9rem .7rem 1rem;border-bottom:1px solid var(--border)}
+  table.ins td{display:block;padding:0;border:none;white-space:nowrap}
+  table.ins td.qty{display:none}
+  table.ins tbody tr td:first-child{box-shadow:none}
+  table.ins tbody tr.alt td{background-image:none}
+  table.ins td.tk{grid-area:tk;display:flex;align-items:baseline;gap:.5rem}
+  table.ins td.tk .mcap{display:inline}
+  table.ins td.val{grid-area:val;font-size:.95rem}
+  /* width:0 + min-width:100%: a long name fills its area without widening the
+     auto columns the bottom line (date, people, buys, price) sits in. */
+  table.ins td.co{grid-area:co;width:0;min-width:100%;max-width:none;color:var(--ink2)}
+  table.ins td.aic{grid-area:aic;justify-self:end}
+  table.ins td.dt,table.ins td.ic,table.ins td.bc,table.ins td.px{font-size:.74rem;color:var(--muted);text-align:left}
+  table.ins td.dt{grid-area:dt}
+  table.ins td.ic{grid-area:ic}
+  table.ins td.ic::after{content:" 人"}
+  table.ins td.bc{grid-area:bc}
+  table.ins td.bc::after{content:" 笔"}
+  table.ins td.px{grid-area:px}
+  table.ins td.px::before{content:"均价 "}
+  table.ins tbody tr.buy{box-shadow:inset 3px 0 0 var(--buy)}
+  table.ins tbody tr.mc-mega{box-shadow:inset 3px 0 0 var(--mc-mega)}
+  table.ins tbody tr.mc-large{box-shadow:inset 3px 0 0 var(--mc-large)}
+  table.ins tbody tr.mc-mid{box-shadow:inset 3px 0 0 var(--mc-mid)}
+  table.ins tbody tr.mc-small{box-shadow:inset 3px 0 0 var(--mc-small)}
+  table.ins tbody tr.mc-micro,table.ins tbody tr.mc-unknown{box-shadow:inset 3px 0 0 var(--mc-micro)}
+  table.ins tr.detail:not([hidden]){display:block;border-bottom:1px solid var(--border)}
+  table.ins tr.detail>td{display:block;padding:.2rem 1rem .8rem;white-space:pre-wrap}
+  table.ins tbody tr:last-child{border-bottom:none}
+}
 /* ---- K-line panel (public/chart.js): a right-hand drawer, a bottom sheet on phones ---- */
 html.kd-open{overflow:hidden}
 .kd-root[hidden]{display:none}
@@ -553,12 +609,39 @@ export function aiCell(r) {
   });
 }
 
-export function tile(label, value, accentVar, sub) {
-  return `<div class="tile">
-    <div class="tile-label">${esc(label)}</div>
-    <div class="tile-value" style="color:var(${accentVar})">${value}</div>
-    ${sub ? `<div class="tile-sub">${sub}</div>` : ""}
-  </div>`;
+// The one-line gist of a four-part AI comment: its 【总结】 section's first point,
+// else the first point anywhere. Points may share a line ("• a。• b。").
+export function commentGist(comment) {
+  const text = String(comment || "");
+  const sec = text.match(/【总结】([\s\S]*)/);
+  const points = (sec ? sec[1] : text)
+    .split(/\n|(?=•)/)
+    .map((l) => l.replace(/^[\s•\-]+/, "").trim())
+    .filter((l) => l && !l.startsWith("【"));
+  return points[0] || "";
+}
+
+// The AI daily report on the insider pages: its summary, then one line per pick
+// (code, company, score, gist) that opens to the full comment. Picks are
+// {ticker, name, score, rating, comment, date?}.
+export function renderReport({ title, date, summary, picks = [], foot }) {
+  if (!summary && !picks.length) return "";
+  const rows = picks
+    .map(
+      (p) => `<details class="pick"><summary>
+        <span class="ticker">${esc(p.ticker || "—")}</span>
+        <span class="pick-co">${esc(p.name || "")}${p.date ? `<small>${esc(String(p.date).slice(5))}</small>` : ""}</span>
+        ${aiPill(p.score, { rating: p.rating })}
+        <span class="pick-gist">${esc(commentGist(p.comment))}</span>
+      </summary><div class="pick-comment">${esc(p.comment || "")}</div></details>`
+    )
+    .join("");
+  return `<section class="card report">
+    <div class="report-head"><h2>${esc(title)}</h2><span class="dim">${esc(date || "")}</span></div>
+    ${summary ? `<p class="report-body">${esc(summary)}</p>` : ""}
+    ${rows ? `<div class="picks">${rows}</div>` : ""}
+    <div class="report-foot">${esc(foot || "")}</div>
+  </section>`;
 }
 
 // Signed percent gain, colored (green up / red down). "—" when unknown.
@@ -612,7 +695,7 @@ export function renderBoards(boards, fmt, L) {
   return `<section class="card lb">
     ${inputs}
     <div class="lb-head">
-      ${esc(L.boardTitle)}
+      <h2>${esc(L.boardTitle)}</h2>
       <div class="lb-tabs">${labels}</div>
     </div>
     ${panels}

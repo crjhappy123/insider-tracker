@@ -25,6 +25,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
 from app.models import AiScore, Company, DailyReport, Transaction
+from scraper.sanity import plausible_clause
 from scraper.technicals import get_technicals
 
 API_KEY = os.environ.get("GEMINI_API_KEY")
@@ -141,6 +142,7 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> list[dict]:
         .where(Transaction.filing_date.between(start, day))
         .where(Transaction.transaction_code == "P")
         .where(eff_mktcap >= MIN_SCORE_MKTCAP)
+        .where(plausible_clause())
         .where(unscored)
         .order_by(Transaction.filing_date.desc(), Transaction.value.desc().nullslast())
         .limit(MAX_PICKS)

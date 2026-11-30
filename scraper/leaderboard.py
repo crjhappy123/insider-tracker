@@ -27,6 +27,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
 from app.models import AiScore, Leaderboard, Transaction
+from scraper.sanity import plausible_clause
 from scraper.technicals import close_on, latest_close
 
 
@@ -50,6 +51,7 @@ def _current_picks() -> dict[str, dict]:
             ),
         )
         .where(AiScore.score.is_not(None))
+        .where(plausible_clause())
     )
     picks: dict[str, dict] = {}
     with SessionLocal() as session:

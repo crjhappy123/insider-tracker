@@ -7,14 +7,13 @@
 // Files prefixed with "_" are not routed by Cloudflare Pages.
 import {
   aiCell,
-  aiPill,
   esc,
   loadBoards,
   mcapTier,
   num,
   renderBoards,
+  renderReport,
   renderShell,
-  tile,
 } from "./_shared.js";
 
 export { parseFilters, serveCached } from "./_shared.js";
@@ -209,8 +208,8 @@ function px(v) {
 
 const FMT = { money, px };
 const LABELS = {
-  boardTitle: "🏆 AI 榜单",
-  boardEmpty: "暂无评分的增持记录。",
+  boardTitle: "AI 榜单",
+  boardEmpty: "这个时间段还没有评分过的增持。",
   tabs: { daily: "日", weekly: "周", quarterly: "季", yearly: "年" },
   colTicker: "代码 / 名称",
   colEntry: "入选价 / 日期",
@@ -223,18 +222,25 @@ const LABELS = {
 function computeStats(rows) {
   let buyValue = 0,
     buys = 0,
-    maxBuy = 0,
-    maxCode = "";
+    top = null,
+    latest = "";
   for (const r of rows) {
     const v = Number(r.value) || 0;
     buyValue += v;
     buys += Number(r.buy_count) || 0;
-    if (v > maxBuy) {
-      maxBuy = v;
-      maxCode = r.company_name || r.code || "";
-    }
+    if (!top || v > (Number(top.value) || 0)) top = r;
+    if (r.change_date > latest) latest = r.change_date;
   }
-  return { companies: rows.length, buys, buyValue, maxBuy, maxCode };
+  return { companies: rows.length, buys, buyValue, top, latest };
+}
+
+// The page's lead: one sentence that says how much insiders put in, and where.
+function headline(s) {
+  if (!s.companies) return "";
+  return `<p class="headline">近 7 天，<b>${num(s.companies)}</b> 家公司的董监高在二级市场增持了
+    <b class="up">${money(s.buyValue)}</b>，共 ${num(s.buys)} 笔。金额最大的是
+    <span class="ticker">${esc(s.top.code || "—")}</span>（${esc(s.top.company_name || "")}），<b>${money(s.top.value)}</b>。</p>
+  <p class="headline-sub">数据截至 ${esc(s.latest)}，来自东方财富，每天更新。</p>`;
 }
 
 // Render the full A-share page.
@@ -250,103 +256,72 @@ export function renderPage(rows, f, report, boards) {
                 `<span class="r">${esc(r.ai_rating || "AI")}</span>${esc(r.ai_comment)}</td></tr>`
               : "";
           return `<tr class="buy ${mcapTier(r.eff_mktcap, MCAP_TIERS)}">
-            <td class="dim">${esc(r.change_date)}</td>
+            <td class="dt">${esc(r.change_date)}</td>
             <td class="tk" data-v="${r.eff_mktcap ?? -1}">
               <span class="ticker">${esc(r.code || "—")}</span>
               <span class="mcap">${bcap(r.eff_mktcap)}</span>
             </td>
             <td class="co">${esc(r.company_name)}</td>
-            <td class="n" data-v="${r.insider_count ?? 0}">${num(r.insider_count)}</td>
-            <td class="n" data-v="${r.buy_count ?? 0}">${num(r.buy_count)}</td>
-            <td data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
-            <td class="n" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "¥" + Number(r.avg_price).toFixed(2) : ""}</td>
+            <td class="n ic" data-v="${r.insider_count ?? 0}">${num(r.insider_count)}</td>
+            <td class="n bc" data-v="${r.buy_count ?? 0}">${num(r.buy_count)}</td>
+            <td class="aic" data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
+            <td class="n px" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "¥" + Number(r.avg_price).toFixed(2) : ""}</td>
             <td class="n qty" data-v="${r.shares ?? -1}">${num(r.shares)}</td>
             <td class="n val" data-v="${r.value ?? -1}">${r.value != null ? money(r.value) : ""}</td>
           </tr>${detail}`;
         })
         .join("")
-    : `<tr><td colspan="9" class="empty">没有符合筛选条件的增持记录。</td></tr>`;
+    : `<tr><td colspan="9" class="empty">没有符合筛选条件的增持记录。放宽金额或市值条件再试试。</td></tr>`;
 
-  const pickBlocks = (report && report.picks ? report.picks : [])
-    .map(
-      (p) => `<div class="pick">
-        <div class="pick-head">
-          <span class="ticker">${esc(p.code || "—")}</span>
-          <span class="pick-co">${esc(p.company_name || "")}</span>
-          ${aiPill(p.score, { rating: p.rating, comment: p.comment })}
-          ${p.rating ? `<span class="pick-rating">${esc(p.rating)}</span>` : ""}
-          ${p.change_date ? `<span class="dim">${esc(p.change_date)}</span>` : ""}
-        </div>
-        <div class="pick-comment">${esc(p.comment || "")}</div>
-      </div>`
-    )
-    .join("");
-
-  const reportCard = report && (report.summary || pickBlocks)
-    ? `<section class="card report">
-        <div class="report-head">🤖 AI 每日复盘 <span class="dim">· ${esc(
-          report.report_date
-        )}</span></div>
-        ${report.summary ? `<div class="report-body">${esc(report.summary)}</div>` : ""}
-        ${pickBlocks ? `<div class="picks">${pickBlocks}</div>` : ""}
-        <div class="report-foot">由 ${esc(
-          report.model || "Gemini"
-        )} 生成 · 仅供参考，非投资建议</div>
-      </section>`
+  const reportCard = report
+    ? renderReport({
+        title: "AI 每日复盘",
+        date: report.report_date,
+        summary: report.summary,
+        picks: (report.picks || []).map((p) => ({ ...p, ticker: p.code, name: p.company_name, date: p.change_date })),
+        foot: `由 ${report.model || "Gemini"} 生成，仅供参考，不构成投资建议。`,
+      })
     : "";
 
   const body = `
 <div class="page-head">
   <h1>A股 Insider</h1>
-  <span class="tag">董监高二级市场增持 · 数据来源东方财富</span>
+  <span class="tag">董监高在二级市场的增持</span>
 </div>
+${headline(s)}
 
 ${reportCard}
 
 ${renderBoards(boards, FMT, LABELS)}
 
-<section class="kpi">
-  ${tile("公司数", num(s.companies), "--accent", "不同股票代码")}
-  ${tile("增持总额", money(s.buyValue), "--buy", num(s.buys) + " 笔增持")}
-  ${tile("户均增持", money(s.companies ? s.buyValue / s.companies : 0), "--accent")}
-  ${tile("单公司最高", money(s.maxBuy), "--buy", esc(s.maxCode || ""))}
-</section>
-
-
-<form class="card filters" method="get" action="/cn">
+<form class="filters" method="get" action="/cn">
   <label>代码 / 名称<input name="ticker" value="${esc(f.ticker || "")}" placeholder="600826 或 兰生" size="12"></label>
   <label>增持人<input name="insider" value="${esc(f.insider || "")}" placeholder="姓名" size="10"></label>
-  <label>最小金额<input name="min_value" value="${f.minValue ?? ""}" placeholder="1000000 (100万)" size="12"></label>
-  <label>最小市值<input name="min_market_cap" value="${f.minMarketCap ?? ""}" placeholder="5000000000 (50亿)" size="14"></label>
+  <label>最小金额（元）<input name="min_value" value="${f.minValue ?? ""}" placeholder="1000000" size="12"></label>
+  <label>最小市值（元）<input name="min_market_cap" value="${f.minMarketCap ?? ""}" placeholder="5000000000" size="14"></label>
   <label>条数<input name="limit" value="${f.limit}" size="5"></label>
   <button type="submit">筛选</button>
-  <a class="reset" href="/cn">重置</a>
+  <a class="reset" href="/cn">清除筛选</a>
 </form>
 
-<div class="count">${num(s.companies)} 家公司 · ${num(s.buys)} 笔增持${
-  rows.length
-    ? ` · 数据截至 ${esc(
-        rows.reduce((m, r) => (r.change_date > m ? r.change_date : m), rows[0].change_date)
-      )}`
-    : ""
-} · 每日更新</div>
 <div class="legend">
+  <span>左侧色条表示市值：</span>
   <span class="k"><span class="sw" style="background:var(--mc-mega)"></span>超大 ≥¥1万亿</span>
   <span class="k"><span class="sw" style="background:var(--mc-large)"></span>大盘 ≥¥500亿</span>
   <span class="k"><span class="sw" style="background:var(--mc-mid)"></span>中盘 ≥¥100亿</span>
   <span class="k"><span class="sw" style="background:var(--mc-small)"></span>小盘 ≥¥30亿</span>
-  <span class="k"><span class="sw" style="background:var(--mc-micro)"></span>微盘 / —</span>
+  <span class="k"><span class="sw" style="background:var(--mc-micro)"></span>微盘或未知</span>
 </div>
-<div class="card tablecard"><table><thead><tr>
+<div class="card tablecard"><table class="ins"><thead><tr>
 <th data-type="text">最近变动</th><th data-type="num">代码 / 市值</th><th data-type="text">公司</th>
 <th class="n" data-type="num">增持人数</th><th class="n" data-type="num">笔数</th><th data-type="num">AI</th>
 <th class="n" data-type="num">均价</th><th class="n qty" data-type="num">总股数</th><th class="n" data-type="num">增持总额</th>
 </tr></thead><tbody>${bodyRows}</tbody></table></div>
 
-<footer class="card disclaimer">
+<footer class="disclaimer">
   <b>免责声明</b>
   <p>本页数据来自公开的 A 股上市公司<strong>董监高持股变动</strong>披露（经东方财富数据接口聚合），仅供信息参考。此类披露是依法定要求公开的信息，不属于任何内幕信息。</p>
-  <p>本站所有内容——包括 AI 生成的评分、评级与点评——均不构成投资建议、推荐或任何证券的买卖要约，也不代表本站观点。市值等数据为估算值，可能存在延迟或误差，本站不对其准确性、完整性或及时性作任何保证。</p>
+  <p>本站所有内容，包括 AI 生成的评分、评级与点评，均不构成投资建议、推荐或任何证券的买卖要约，也不代表本站观点。市值等数据为估算值，可能存在延迟或误差，本站不对其准确性、完整性或及时性作任何保证。</p>
   <p>投资有风险，决策请自行研究并独立判断。本站与中国证监会、交易所及任何券商均无关联，不对因使用本站信息而产生的任何损失承担责任。</p>
 </footer>`;
   return renderShell({ active: "cn", title: "A股 Insider", market: "cn", body });

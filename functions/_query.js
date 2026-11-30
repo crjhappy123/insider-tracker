@@ -1,17 +1,16 @@
 // D1 query + HTML rendering for the US page (`/`): SEC Form 4 insider buys.
 // Presentation shared with the A-share page lives in _shared.js; this module owns
-// the US SQL, USD formatting, and English copy.
+// the US SQL and USD formatting.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
 import {
   aiCell,
-  aiPill,
   esc,
   loadBoards,
   mcapTier,
   num,
   renderBoards,
+  renderReport,
   renderShell,
-  tile,
 } from "./_shared.js";
 
 export { parseFilters, serveCached } from "./_shared.js";
@@ -24,6 +23,13 @@ const MIN_DISPLAY_MKTCAP = 1e9; // $1B
 // more history (see scraper/prune.py) for the K-line panel and the JSON API.
 const WINDOW_DAYS = 7;
 
+// Same rules as scraper/sanity.py: drop mistyped Form 4 rows (a $1.7M share
+// price, a trade dated 20 years before its filing) that would swamp every total.
+export function plausible(alias = "t") {
+  return `(${alias}.market_cap IS NULL OR ${alias}.market_cap < 2e13) AND ` +
+    `(${alias}.trade_date IS NULL OR ${alias}.trade_date >= date(${alias}.filing_date, '-365 days'))`;
+}
+
 // Descending [threshold, tier class]: mega ≥$200B, large ≥$10B, mid ≥$2B,
 // small ≥$300M, else micro/unknown.
 const MCAP_TIERS = [
@@ -35,7 +41,7 @@ const MCAP_TIERS = [
 
 // Run the filtered query against D1; returns an array of row objects.
 export async function queryTransactions(db, f) {
-  const where = [];
+  const where = [plausible()];
   const binds = [];
   if (f.ticker) {
     where.push("t.ticker = ?");
@@ -84,7 +90,7 @@ export async function queryTransactions(db, f) {
 export async function queryTickerRollup(db, f) {
   // Anchored on the newest filing day in the table, not today, so a weekend or a
   // stalled ingest still shows a full week.
-  const where = ["t.filing_date >= date((SELECT MAX(filing_date) FROM transactions), ?)"];
+  const where = ["t.filing_date >= date((SELECT MAX(filing_date) FROM transactions), ?)", plausible()];
   const having = [];
   const binds = [`-${WINDOW_DAYS - 1} days`];
   if (f.ticker) {
@@ -112,7 +118,7 @@ export async function queryTickerRollup(db, f) {
   const bestPick =
     "(SELECT a2.%COL% FROM ai_scores a2 " +
     "JOIN transactions t2 ON t2.accession_no = a2.accession_no AND t2.line_no = a2.line_no " +
-    "WHERE t2.issuer_cik = t.issuer_cik ORDER BY a2.score DESC LIMIT 1)";
+    "WHERE t2.issuer_cik = t.issuer_cik AND " + plausible("t2") + " ORDER BY a2.score DESC LIMIT 1)";
   let sql =
     "SELECT MAX(t.filing_date) AS filing_date, MAX(t.trade_date) AS trade_date, " +
     "t.ticker AS ticker, MAX(t.company_name) AS company_name, t.issuer_cik AS issuer_cik, " +
@@ -165,7 +171,7 @@ export async function latestReport(db) {
           "a.score, a.rating, a.comment " +
           "FROM ai_scores a " +
           "JOIN transactions t ON t.accession_no = a.accession_no AND t.line_no = a.line_no " +
-          "WHERE t.filing_date = ? ORDER BY a.score DESC"
+          "WHERE t.filing_date = ? AND " + plausible() + " ORDER BY a.score DESC"
       )
       .bind(row.report_date)
       .all();
@@ -206,32 +212,42 @@ function px(v) {
 
 const FMT = { money, px };
 const LABELS = {
-  boardTitle: "🏆 AI Leaderboard",
-  boardEmpty: "No scored buys yet.",
-  tabs: { daily: "Daily", weekly: "Weekly", quarterly: "Quarterly", yearly: "Yearly" },
-  colTicker: "Ticker",
-  colEntry: "Entry / Date",
-  colNow: "Now",
-  colGain: "Gain",
-  colBought: "Bought",
+  boardTitle: "AI 榜单",
+  boardEmpty: "这个时间段还没有评分过的买入。",
+  tabs: { daily: "日", weekly: "周", quarterly: "季", yearly: "年" },
+  colTicker: "代码 / 公司",
+  colEntry: "入选价 / 日期",
+  colNow: "现价",
+  colGain: "涨幅",
+  colBought: "买入额",
 };
 
 // Headline stats over the rolled-up (per-company) rows.
 function computeStats(rows) {
   let buyValue = 0,
     buys = 0,
-    maxBuy = 0,
-    maxTicker = "";
+    top = null,
+    latest = "";
   for (const r of rows) {
     const v = Number(r.value) || 0;
     buyValue += v;
     buys += Number(r.buy_count) || 0;
-    if (v > maxBuy) {
-      maxBuy = v;
-      maxTicker = r.ticker || "";
-    }
+    if (!top || v > (Number(top.value) || 0)) top = r;
+    if (r.filing_date > latest) latest = r.filing_date;
   }
-  return { companies: rows.length, buys, buyValue, maxBuy, maxTicker };
+  return { companies: rows.length, buys, buyValue, top, latest };
+}
+
+// The page's lead: one sentence that says how much insiders put in, and where.
+function headline(s) {
+  if (!s.companies) return "";
+  // SEC names run long ("STARWOOD PROPERTY TRUST, INC."); the ticker alone reads fine.
+  const co = s.top.company_name || "";
+  const name = co && co.length <= 24 ? `（${esc(co)}）` : "";
+  return `<p class="headline">近 7 个申报日，<b>${num(s.companies)}</b> 家公司的内部人在公开市场买入了
+    <b class="up">${money(s.buyValue)}</b>，共 ${num(s.buys)} 笔。金额最大的是
+    <span class="ticker">${esc(s.top.ticker || "—")}</span>${name}，<b>${money(s.top.value)}</b>。</p>
+  <p class="headline-sub">数据截至 ${esc(s.latest)}，每天从 SEC EDGAR 更新两次。只列市值 $1B 以上的公司。</p>`;
 }
 
 // Render the full HTML page.
@@ -247,99 +263,72 @@ export function renderPage(rows, f, report, boards) {
                 `<span class="r">${esc(r.ai_rating || "AI")}</span>${esc(r.ai_comment)}</td></tr>`
               : "";
           return `<tr class="buy ${mcapTier(r.eff_mktcap, MCAP_TIERS)}">
-            <td class="dim">${esc(r.filing_date)}</td>
+            <td class="dt">${esc(r.filing_date)}</td>
             <td class="tk" data-v="${r.eff_mktcap ?? -1}">
               <span class="ticker">${esc(r.ticker || "—")}</span>
               <span class="mcap">${bcap(r.eff_mktcap)}</span>
             </td>
             <td class="co">${esc(r.company_name)}</td>
-            <td class="n" data-v="${r.insider_count ?? 0}">${num(r.insider_count)}</td>
-            <td class="n" data-v="${r.buy_count ?? 0}">${num(r.buy_count)}</td>
-            <td data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
-            <td class="n" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "$" + Number(r.avg_price).toFixed(2) : ""}</td>
+            <td class="n ic" data-v="${r.insider_count ?? 0}">${num(r.insider_count)}</td>
+            <td class="n bc" data-v="${r.buy_count ?? 0}">${num(r.buy_count)}</td>
+            <td class="aic" data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
+            <td class="n px" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "$" + Number(r.avg_price).toFixed(2) : ""}</td>
             <td class="n qty" data-v="${r.shares ?? -1}">${num(r.shares)}</td>
             <td class="n val" data-v="${r.value ?? -1}">${r.value != null ? money(r.value) : ""}</td>
           </tr>${detail}`;
         })
         .join("")
-    : `<tr><td colspan="9" class="empty">No transactions match your filters.</td></tr>`;
+    : `<tr><td colspan="9" class="empty">没有符合筛选条件的买入记录。放宽金额或市值条件再试试。</td></tr>`;
 
-  const pickBlocks = (report && report.picks ? report.picks : [])
-    .map((p) => {
-      return `<div class="pick">
-        <div class="pick-head">
-          <span class="ticker">${esc(p.ticker || "—")}</span>
-          <span class="pick-co">${esc(p.company_name || "")}</span>
-          ${aiPill(p.score, { rating: p.rating, comment: p.comment })}
-          ${p.rating ? `<span class="pick-rating">${esc(p.rating)}</span>` : ""}
-        </div>
-        <div class="pick-comment">${esc(p.comment || "")}</div>
-      </div>`;
-    })
-    .join("");
-
-  const reportCard = report && (report.summary || pickBlocks)
-    ? `<section class="card report">
-        <div class="report-head">🤖 AI Daily Report <span class="dim">· ${esc(
-          report.report_date
-        )}</span></div>
-        ${report.summary ? `<div class="report-body">${esc(report.summary)}</div>` : ""}
-        ${pickBlocks ? `<div class="picks">${pickBlocks}</div>` : ""}
-        <div class="report-foot">Generated by ${esc(
-          report.model || "Gemini"
-        )} · informational only, not financial advice</div>
-      </section>`
+  const reportCard = report
+    ? renderReport({
+        title: "AI 今日点评",
+        date: report.report_date,
+        summary: report.summary,
+        picks: (report.picks || []).map((p) => ({ ...p, name: p.company_name })),
+        foot: `由 ${report.model || "Gemini"} 生成，仅供参考，不构成投资建议。`,
+      })
     : "";
 
   const body = `
 <div class="page-head">
   <h1>美股 Insider</h1>
-  <span class="tag">SEC Form 4 · insider open-market purchases</span>
+  <span class="tag">SEC Form 4 披露的公开市场买入</span>
 </div>
+${headline(s)}
 
 ${reportCard}
 
 ${renderBoards(boards, FMT, LABELS)}
 
-<section class="kpi">
-  ${tile("Companies", num(s.companies), "--accent", "distinct tickers")}
-  ${tile("Total Bought", money(s.buyValue), "--buy", num(s.buys) + " buys (code P)")}
-  ${tile("Avg / Company", money(s.companies ? s.buyValue / s.companies : 0), "--accent")}
-  ${tile("Top Ticker Buy", money(s.maxBuy), "--buy", s.maxTicker || "")}
-</section>
-
-
-<form class="card filters" method="get" action="/">
-  <label>Ticker<input name="ticker" value="${esc(f.ticker || "")}" placeholder="AAPL" size="8"></label>
-  <label>Insider<input name="insider" value="${esc(f.insider || "")}" placeholder="name" size="14"></label>
-  <label>Min $ value<input name="min_value" value="${f.minValue ?? ""}" placeholder="100000" size="10"></label>
-  <label>Min mkt cap<input name="min_market_cap" value="${f.minMarketCap ?? ""}" placeholder="1000000000 ($1B)" size="12"></label>
-  <label>Limit<input name="limit" value="${f.limit}" size="5"></label>
-  <button type="submit">Filter</button>
-  <a class="reset" href="/">reset</a>
+<form class="filters" method="get" action="/">
+  <label>代码<input name="ticker" value="${esc(f.ticker || "")}" placeholder="AAPL" size="8"></label>
+  <label>内部人<input name="insider" value="${esc(f.insider || "")}" placeholder="姓名" size="12"></label>
+  <label>最小金额（$）<input name="min_value" value="${f.minValue ?? ""}" placeholder="100000" size="10"></label>
+  <label>最小市值（$）<input name="min_market_cap" value="${f.minMarketCap ?? ""}" placeholder="10000000000" size="12"></label>
+  <label>条数<input name="limit" value="${f.limit}" size="5"></label>
+  <button type="submit">筛选</button>
+  <a class="reset" href="/">清除筛选</a>
 </form>
 
-<div class="count">${num(s.companies)} companies · ${num(s.buys)} buys${
-  rows.length ? ` · data through ${esc(rows.reduce((m, r) => (r.filing_date > m ? r.filing_date : m), rows[0].filing_date))}` : ""
-} · updated 2×/day from SEC EDGAR</div>
 <div class="legend">
-  <span class="k"><span class="sw" style="background:var(--mc-mega)"></span>Mega ≥$200B</span>
-  <span class="k"><span class="sw" style="background:var(--mc-large)"></span>Large ≥$10B</span>
-  <span class="k"><span class="sw" style="background:var(--mc-mid)"></span>Mid ≥$2B</span>
-  <span class="k"><span class="sw" style="background:var(--mc-small)"></span>Small ≥$300M</span>
-  <span class="k"><span class="sw" style="background:var(--mc-micro)"></span>Micro / —</span>
+  <span>左侧色条表示市值：</span>
+  <span class="k"><span class="sw" style="background:var(--mc-mega)"></span>超大 ≥$200B</span>
+  <span class="k"><span class="sw" style="background:var(--mc-large)"></span>大盘 ≥$10B</span>
+  <span class="k"><span class="sw" style="background:var(--mc-mid)"></span>中盘 ≥$2B</span>
+  <span class="k"><span class="sw" style="background:var(--mc-small)"></span>小盘 ≥$300M</span>
 </div>
-<div class="card tablecard"><table><thead><tr>
-<th data-type="text">Latest Filed</th><th data-type="num">Ticker / Mkt Cap</th><th data-type="text">Company</th>
-<th class="n" data-type="num">Insiders</th><th class="n" data-type="num">Buys</th><th data-type="num">AI</th>
-<th class="n" data-type="num">Avg Price</th><th class="n qty" data-type="num">Total Qty</th><th class="n" data-type="num">Total Value</th>
+<div class="card tablecard"><table class="ins"><thead><tr>
+<th data-type="text">最近申报</th><th data-type="num">代码 / 市值</th><th data-type="text">公司</th>
+<th class="n" data-type="num">内部人</th><th class="n" data-type="num">笔数</th><th data-type="num">AI</th>
+<th class="n" data-type="num">均价</th><th class="n qty" data-type="num">总股数</th><th class="n" data-type="num">买入总额</th>
 </tr></thead><tbody>${bodyRows}</tbody></table></div>
 
-<footer class="card disclaimer">
-  <b>Disclaimer</b>
-  <p>Data is sourced from public <strong>Form 4</strong> filings on the U.S. SEC EDGAR system and is provided for informational purposes only. Form 4 filings are lawful, publicly required disclosures of insider transactions — not confidential or illegal insider information.</p>
-  <p>Nothing on this site — including AI-generated scores, ratings, or commentary — constitutes investment advice, a recommendation, or an offer to buy or sell any security, and does not represent the views of this site. Market caps and other figures are estimates and may be delayed or inaccurate; we make no warranty as to their accuracy, completeness, or timeliness.</p>
-  <p>Investing involves risk. Do your own research and make your own decisions. This site is not affiliated with the SEC or any brokerage, and is not liable for any losses arising from use of the information provided here.</p>
+<footer class="disclaimer">
+  <b>免责声明</b>
+  <p>本页数据来自美国 SEC EDGAR 系统公开的 <strong>Form 4</strong> 申报，仅供信息参考。Form 4 是法规要求公开的内部人交易披露，不属于任何内幕信息。</p>
+  <p>本站所有内容，包括 AI 生成的评分、评级与点评，均不构成投资建议、推荐或任何证券的买卖要约，也不代表本站观点。市值等数据为估算值，可能存在延迟或误差，本站不对其准确性、完整性或及时性作任何保证。</p>
+  <p>投资有风险，决策请自行研究并独立判断。本站与 SEC 及任何券商均无关联，不对因使用本站信息而产生的任何损失承担责任。</p>
 </footer>`;
-  return renderShell({ active: "us", title: "美股 Insider", lang: "en", market: "us", body });
+  return renderShell({ active: "us", title: "美股 Insider", market: "us", body });
 }

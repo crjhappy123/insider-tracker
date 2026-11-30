@@ -86,8 +86,14 @@ MIN_MARKET_CAP=100000000 python -m scraper.ingest 2026-08-24   # default $100M
 MIN_MARKET_CAP=0 python -m scraper.ingest 2026-08-24           # disable the filter
 ```
 
-The site also has a **Min mkt cap** filter and a **Mkt Cap** column. Note this is
-an estimate for coarse screening, not a real-time quote.
+The site also has a **最小市值** filter and a market-cap line under each ticker.
+Note this is an estimate for coarse screening, not a real-time quote.
+
+Filers sometimes mistype a Form 4 (a $1.7M share price, a trade dated 20 years
+before its filing). `scraper/sanity.py` drops a row whose implied market cap is
+$20T or more, or whose trade date is over a year before the filing: at ingest, in
+AI scoring and in the leaderboard. `functions/_query.js` (`plausible()`) applies
+the same rules to rows already in D1, so one bad row can't swamp the page totals.
 
 ### AI scores (US)
 

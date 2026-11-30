@@ -6,6 +6,7 @@
 // then 东方财富 (which lists US stocks under market 105/106/107); 6-digit A-share
 // codes try 东方财富 first (前复权, the convention in Chinese apps), then Yahoo.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
+import { plausible } from "./_query.js";
 
 const UA = { "User-Agent": "Mozilla/5.0 (rudystock chart)" };
 const MAX_BARS = 400; // ~1.6 years of trading days: a year shown plus MA60 warm-up
@@ -121,7 +122,7 @@ export async function queryEvents(db, { symbol, market }) {
         ? "SELECT change_date AS date, insider_name AS name, insider_title AS title, shares, price, value, company_name " +
             "FROM cn_transactions WHERE code = ? ORDER BY change_date"
         : "SELECT trade_date AS date, insider_name AS name, insider_title AS title, shares, price, value, company_name " +
-            "FROM transactions WHERE ticker = ? ORDER BY trade_date",
+            "FROM transactions WHERE ticker = ? AND " + plausible("transactions") + " ORDER BY trade_date",
       symbol
     ),
     rows(

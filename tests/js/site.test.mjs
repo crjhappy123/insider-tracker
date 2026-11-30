@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { parseSymbol } from "../../functions/_chart.js";
 import { buildDigest } from "../../functions/_digest.js";
-import { cacheKey, esc } from "../../functions/_shared.js";
+import { cacheKey, commentGist, esc, renderReport } from "../../functions/_shared.js";
 
 test("cacheKey keeps known params in a fixed order and drops the rest", () => {
   const key = (url) => cacheKey(new Request(url)).url;
@@ -51,4 +51,25 @@ test("buildDigest renders every section even with no data", async () => {
   assert.match(md, /## 4\. A股 Insider 增持（暂无数据）/);
   assert.match(md, /网页：https:\/\/www\.rudystock\.com\/cn/);
   assert.match(md, /不构成投资建议/);
+});
+
+test("commentGist picks the first point of the verdict section", () => {
+  const c = "【基本面】\n• 现金充足\n\n【总结】\n• 基本面脆弱。• 风险在现金流。";
+  assert.equal(commentGist(c), "基本面脆弱。");
+  assert.equal(commentGist("• 只有一点"), "只有一点");
+  assert.equal(commentGist(null), "");
+});
+
+test("renderReport lists one collapsible line per pick and escapes text", () => {
+  const html = renderReport({
+    title: "AI 今日点评",
+    date: "2026-11-27",
+    summary: "<b>摘要</b>",
+    picks: [{ ticker: "IESC", name: "IES", score: 78, comment: "【总结】\n• 稳健" }],
+    foot: "仅供参考",
+  });
+  assert.match(html, /<details class="pick"><summary>/);
+  assert.match(html, /<span class="pick-gist">稳健<\/span>/);
+  assert.match(html, /&lt;b&gt;摘要/);
+  assert.equal(renderReport({ title: "x", picks: [] }), "");
 });

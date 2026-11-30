@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { aggregate, buildBoard, parseFilters, squarify, weekStart } from "../../functions/_yt.js";
+import { aggregate, buildBoard, parseFilters, parseStocks, squarify, weekStart } from "../../functions/_yt.js";
 
 const video = (channel, date, stocks) => ({
   channel_name: channel,
@@ -73,4 +73,39 @@ test("squarify tiles the whole box with one rect per weight", () => {
 
 test("squarify of nothing is nothing", () => {
   assert.deepEqual(squarify([], 10, 10), []);
+});
+
+test("parseStocks merges a stock listed twice in one video", () => {
+  const raw = JSON.stringify([
+    { ticker: "XLK", stance: "看多", score: 70, price_note: "定投300", reason: "持续定投" },
+    { ticker: "xlk", stance: "看多", score: 70, price_note: "150加仓", reason: "小加仓" },
+    { ticker: "NVDA", stance: "看多", score: 80 },
+  ]);
+  const stocks = parseStocks(raw);
+  assert.deepEqual(stocks.map((s) => s.ticker), ["XLK", "NVDA"]);
+  assert.equal(stocks[0].price_note, "定投300；150加仓");
+  assert.equal(stocks[0].reason, "持续定投；小加仓");
+});
+
+test("parseStocks fixes a mistyped code only when the name says so", () => {
+  const fixed = parseStocks(JSON.stringify([{ ticker: "ANTH", name: "Anthropic" }, { ticker: "ANT", name: "Anthropic" }]));
+  assert.deepEqual(fixed.map((s) => s.ticker), ["ANT"]);
+  assert.equal(parseStocks(JSON.stringify([{ ticker: "ANTH", name: "Anthera" }]))[0].ticker, "ANTH");
+  assert.deepEqual(parseStocks("{not json"), []);
+});
+
+test("heat map leaves tiles too small for a readable label blank", async () => {
+  const { renderHeatPage } = await import("../../functions/_yt.js");
+  // 40 stocks, the first called by 12 creators and the tail by one each.
+  const videos = [];
+  for (let c = 0; c < 12; c++) {
+    const stocks = [];
+    for (let i = 0; i < 40; i++) if (i < 12 - c || c === 0) stocks.push(call(`T${i}WWW`, "看多", 70));
+    videos.push(video(`C${c}`, "2026-11-17", stocks));
+  }
+  const html = renderHeatPage({ f: { range: "w" }, dates: ["2026-11-17"], sel: "2026-11-17", start: "2026-11-11", videos });
+  const sizes = [...html.matchAll(/class="ht-tk" style="font-size:(\d+)px"/g)].map((m) => Number(m[1]));
+  const tiles = (html.match(/class="ht[ "]/g) || []).length;
+  assert.ok(sizes.length > 0 && sizes.every((px) => px >= 10), "labels stay at 10px or more");
+  assert.ok(sizes.length < tiles, "the smallest tiles carry no label");
 });
