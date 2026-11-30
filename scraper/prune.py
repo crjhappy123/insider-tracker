@@ -1,8 +1,10 @@
 """Prune data outside the rolling retention window.
 
-The site only shows recent insider buying, so anything older than
-RETENTION_DAYS (default 7) is dropped — from the transactions table, the AI
-scores tied to them, and the daily reports. Keeps the DB (and D1) small and cheap.
+Anything older than RETENTION_DAYS (default 90) is dropped — from the transactions
+table, the AI scores tied to them, and the daily reports. The pages only roll up the
+latest 7 days (they window their own queries); the longer history backs the K-line
+panel's insider markers and the JSON API. 90 days is a few thousand rows, so D1
+stays small and cheap.
 The durable leaderboard tables are not pruned by age; they back the quarterly/yearly
 boards. The A-share side additionally drops 股票代码 on boards we don't follow
 (``cn_ingest.EXCLUDED_CODE_PREFIXES``), leaderboard rows included.
@@ -24,9 +26,16 @@ from app.db import SessionLocal, init_db
 from scraper.cn_ingest import EXCLUDED_CODE_PREFIXES
 
 # `or` so an empty env value from CI falls back to the default too.
-RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS") or 7)
+RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS") or 90)
 
 MARKETS = ("us", "cn")
+
+# cn_kline rows nothing on the site links to any more. Must run after the
+# cn_transactions delete in the same batch so just-pruned codes count as unused.
+_UNUSED_KLINE = (
+    "code NOT IN (SELECT code FROM cn_transactions) "
+    "AND code NOT IN (SELECT ticker FROM cn_leaderboard)"
+)
 
 
 def cutoff_date(today: date | None = None) -> date:
@@ -58,6 +67,8 @@ def _market_statements(market: str, cutoff: str) -> list[str]:
             f"SELECT change_id FROM cn_transactions WHERE {stale})",
             f"DELETE FROM cn_transactions WHERE {stale}",
             f"DELETE FROM cn_daily_reports WHERE report_date < '{cutoff}'",
+            # Bars for codes the site no longer shows (no 增持 left, not on the board).
+            f"DELETE FROM cn_kline WHERE {_UNUSED_KLINE}",
         ]
         if excluded:
             stmts += [
@@ -90,6 +101,7 @@ def _count_queries(market: str, cutoff: str) -> dict[str, str]:
             f"(SELECT change_id FROM cn_transactions WHERE {stale})",
             "cn_transactions": f"SELECT count(*) FROM cn_transactions WHERE {stale}",
             "cn_daily_reports": f"SELECT count(*) FROM cn_daily_reports WHERE report_date < '{cutoff}'",
+            "cn_kline": f"SELECT count(*) FROM cn_kline WHERE {_UNUSED_KLINE}",
         }
         if excluded:
             counts["cn_leaderboard"] = (

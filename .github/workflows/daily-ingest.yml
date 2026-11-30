@@ -29,6 +29,18 @@ jobs:
       - name: Install Python deps
         run: pip install -r requirements.txt
 
+      # Start from what D1 already holds, so AI scoring can see earlier days' buys
+      # that are still unscored (and skip the ones that already have a score).
+      - name: Pull current US data from D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          for t in transactions ai_scores companies; do
+            npx --yes wrangler@3 d1 export insider --remote --no-schema --table=$t --output=us_$t.sql
+          done
+          python -m scraper.load_dump schema.sql us_transactions.sql us_ai_scores.sql us_companies.sql
+
       - name: Ingest filings into local SQLite
         env:
           EDGAR_USER_AGENT: ${{ secrets.EDGAR_USER_AGENT }}
@@ -42,6 +54,7 @@ jobs:
             START="$(date -u -d 'yesterday' +%F)"; END="$(date -u +%F)"
           fi
           echo "Ingesting $START..$END"
+          echo "START=$START" >> "$GITHUB_ENV"
           python -m scraper.ingest "$START" "$END"
           # Target the freshest day actually present (manual run → that date).
           if [ -n "$MANUAL" ]; then
@@ -57,8 +70,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          python -m scraper.export_d1 > data.sql
-          npx --yes wrangler@3 d1 execute insider --remote --file=data.sql
+          # Only the days just ingested: everything older came from D1 to begin with.
+          python -m scraper.export_d1 --since "$START" > data.sql
+          [ -s data.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=data.sql || echo "no transactions to push"
 
       - name: Generate AI report + scores
         env:
@@ -66,6 +80,7 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: |
           if [ -z "$DAY" ]; then echo "No data ingested; skipping AI report"; exit 0; fi
+          # Scores every still-unscored buy from the last 7 filing days, not just $DAY.
           python -m scraper.ai_report "$DAY"
 
       - name: Push AI report + scores to D1
@@ -75,11 +90,12 @@ jobs:
         run: |
           # If GEMINI_API_KEY is unset the tables are empty; skip the empty files.
           python -m scraper.export_d1 --table daily_reports > reports.sql
-          python -m scraper.export_d1 --table ai_scores > scores.sql
+          python -m scraper.export_d1 --table ai_scores --since "$START" > scores.sql
           [ -s reports.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=reports.sql || echo "no report to push"
           [ -s scores.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=scores.sql || echo "no scores to push"
 
-      # Keep only the rolling retention window (default 7 days) in D1.
+      # Keep only the rolling retention window (default 90 days) in D1. The pages
+      # show the latest 7 days; the K-line panel uses the rest.
       - name: Prune old data from D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

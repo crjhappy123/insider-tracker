@@ -82,27 +82,63 @@ class _FakeResponse:
         return self._payload
 
 
-def test_fetch_api_falls_back_to_full_uploads_playlist(monkeypatch):
-    playlists = []
-    item = {
-        "snippet": {
-            "resourceId": {"videoId": "apivideo001"},
-            "title": "API video",
-            "publishedAt": "2026-10-31T19:30:12Z",
-        }
-    }
+def test_publish_date_is_the_us_eastern_day():
+    # 02:00 UTC on the 18th is 21:00 ET on the 17th: an evening recap of the 17th.
+    v = yt_ingest._video(CHANNEL, "evening0001", "收评", "2026-11-18T02:00:00Z")
+    assert v["publish_date"] == "2026-11-17"
+    assert v["published_at"].startswith("2026-11-18T02:00:00")
+
+
+def _item(video_id, published="2026-10-31T19:30:12Z"):
+    return {"snippet": {"resourceId": {"videoId": video_id}, "title": video_id, "publishedAt": published}}
+
+
+def _fake_youtube(playlists: dict, live: dict | None = None, videos_status: int = 200):
+    """requests.get stand-in: playlist id → items (absent = 404), video id → live status."""
+    calls = []
 
     def fake_get(url, params, timeout):
-        playlists.append(params["playlistId"])
-        if params["playlistId"].startswith("UULF"):
+        if url.endswith("/videos"):
+            calls.append("videos")
+            ids = params["id"].split(",")
+            status = {i: (live or {}).get(i, "none") for i in ids}
+            payload = {"items": [{"id": i, "snippet": {"liveBroadcastContent": s}} for i, s in status.items()]}
+            return _FakeResponse(videos_status, payload)
+        calls.append(params["playlistId"])
+        if params["playlistId"] not in playlists:
             return _FakeResponse(404)
-        return _FakeResponse(200, {"items": [item]})
+        return _FakeResponse(200, {"items": playlists[params["playlistId"]]})
 
+    return fake_get, calls
+
+
+def test_fetch_api_falls_back_to_full_uploads_playlist(monkeypatch):
+    fake_get, calls = _fake_youtube({"UUabc": [_item("apivideo001")]})
     monkeypatch.setattr(yt_ingest.requests, "get", fake_get)
     videos = yt_ingest._fetch_api(CHANNEL)
-    assert playlists == ["UULFabc", "UUabc"]
+    assert calls == ["UULFabc", "UULVabc", "UUabc", "videos"]
     assert videos[0]["video_id"] == "apivideo001"
     assert videos[0]["publish_date"] == "2026-10-31"
+
+
+def test_fetch_api_lists_live_replays_and_skips_streams_not_yet_over(monkeypatch):
+    fake_get, calls = _fake_youtube(
+        {
+            "UULFabc": [_item("upload00001")],
+            "UULVabc": [_item("replay00001"), _item("airingnow01"), _item("scheduled01")],
+        },
+        live={"airingnow01": "live", "scheduled01": "upcoming"},
+    )
+    monkeypatch.setattr(yt_ingest.requests, "get", fake_get)
+    ids = [v["video_id"] for v in yt_ingest._fetch_api(CHANNEL)]
+    assert ids == ["upload00001", "replay00001"]
+    assert "UUabc" not in calls  # UU is only the fallback
+
+
+def test_fetch_api_keeps_everything_when_the_live_lookup_fails(monkeypatch):
+    fake_get, _ = _fake_youtube({"UULVabc": [_item("replay00001")]}, videos_status=500)
+    monkeypatch.setattr(yt_ingest.requests, "get", fake_get)
+    assert [v["video_id"] for v in yt_ingest._fetch_api(CHANNEL)] == ["replay00001"]
 
 
 def test_main_fails_when_every_channel_fails(empty_videos, monkeypatch):

@@ -1,13 +1,14 @@
 """Generate an AI daily report + per-transaction scores with Google Gemini.
 
-Runs once per day in the pipeline (never per web request). It picks the day's
-most notable insider BUYS, asks Gemini for a conviction score + one-line comment
-per pick and a short daily buy-opinion report, and stores both in the DB.
+Runs in the pipeline (never per web request). It takes every open-market BUY from
+the last AI_LOOKBACK_DAYS that has no score yet, asks Gemini for a conviction score +
+comment per pick and a short buy-opinion report for the freshest day, and stores both.
 
 Requires GEMINI_API_KEY. If unset, generate() is a no-op (pipeline still succeeds).
 Model is configurable via GEMINI_MODEL (default gemini-3.6-flash).
 
-    python -m scraper.ai_report 2026-09-02
+    python -m scraper.ai_report 2026-09-02      # unscored buys filed 08-27..09-02
+    python -m scraper.ai_report 2026-09-02 1    # …only that filing day
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import requests
 from dateutil import parser as dateparser
@@ -38,8 +39,14 @@ FALLBACK_MODELS = [
     "gemini-flash-latest",
 ]
 # Score every open-market purchase (code P) in a company at/above this market cap.
-MIN_SCORE_MKTCAP = float(os.environ.get("AI_MIN_MARKET_CAP", "5000000000"))  # $5B
-MAX_PICKS = int(os.environ.get("AI_MAX_PICKS", "60"))  # hard cap to bound cost
+# $1B matches the / page's MIN_DISPLAY_MKTCAP, so everything the page shows gets a
+# score (a higher floor left visible rows unscored forever, as /cn once did).
+MIN_SCORE_MKTCAP = float(os.environ.get("AI_MIN_MARKET_CAP") or 1_000_000_000)  # $1B
+MAX_PICKS = int(os.environ.get("AI_MAX_PICKS") or 60)  # hard cap to bound cost
+# Filing days back to look for still-unscored buys: a run that failed (Gemini outage,
+# quota) or a company whose market cap only became known later would otherwise
+# never be scored. 7 matches the page's window.
+LOOKBACK_DAYS = int(os.environ.get("AI_LOOKBACK_DAYS") or 7)
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 _RESPONSE_SCHEMA = {
@@ -114,19 +121,28 @@ def _format_comment(p: dict) -> str:
     return "\n\n".join(blocks)
 
 
-def _scored_buys(day: date) -> list[dict]:
-    """Open-market purchases (code P) at companies >= MIN_SCORE_MKTCAP for the day.
+def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> list[dict]:
+    """Unscored open-market buys (code P) >= MIN_SCORE_MKTCAP filed in the window.
 
-    Each item is enriched with technical indicators for the AI to reason about.
+    Freshest filing day first, then biggest buy, so MAX_PICKS truncates the least
+    interesting tail. Technicals cost a request each, so only the picks get them.
     """
+    start = day - timedelta(days=max(lookback, 1) - 1)
     eff_mktcap = func.coalesce(Company.market_cap, Transaction.market_cap)
+    unscored = ~(
+        select(AiScore.accession_no)
+        .where(AiScore.accession_no == Transaction.accession_no)
+        .where(AiScore.line_no == Transaction.line_no)
+        .exists()
+    )
     stmt = (
         select(Transaction, eff_mktcap)
         .outerjoin(Company, Company.cik == Transaction.issuer_cik)
-        .where(Transaction.filing_date == day)
+        .where(Transaction.filing_date.between(start, day))
         .where(Transaction.transaction_code == "P")
         .where(eff_mktcap >= MIN_SCORE_MKTCAP)
-        .order_by(Transaction.value.desc().nullslast())
+        .where(unscored)
+        .order_by(Transaction.filing_date.desc(), Transaction.value.desc().nullslast())
         .limit(MAX_PICKS)
     )
     items = []
@@ -138,12 +154,14 @@ def _scored_buys(day: date) -> list[dict]:
                     "ticker": t.ticker,
                     "company": t.company_name,
                     "market_cap": mktcap,
+                    "filing_date": str(t.filing_date),
                     # Insider-buy context for the 资金面 (capital-flow) section.
                     "buy_value": t.value,
                     "insider_title": t.insider_title,
-                    "technicals": get_technicals(t.ticker),
                 }
             )
+    for i in items:
+        i["technicals"] = get_technicals(i["ticker"])
     return items
 
 
@@ -188,17 +206,21 @@ def _call_gemini(items: list[dict]) -> dict:
     raise last_exc
 
 
-def generate(day: date) -> int:
-    """Generate + store the report and scores for `day`. Returns picks scored."""
+def generate(day: date, lookback: int = LOOKBACK_DAYS) -> int:
+    """Score the window's unscored buys and store the report under `day`.
+
+    Returns how many picks were scored.
+    """
     if not API_KEY:
         print("GEMINI_API_KEY not set; skipping AI report.")
         return 0
 
     init_db()
-    items = _scored_buys(day)
+    items = _pending_buys(day, lookback)
     if not items:
-        print(f"{day}: no code-P buys >= threshold to score.")
+        print(f"{day}: no unscored code-P buys >= threshold in the last {lookback} day(s).")
         return 0
+    print(f"{day}: scoring {len(items)} unscored buy(s) from the last {lookback} day(s)…")
 
     try:
         result, used_model = _call_gemini(items)
@@ -206,8 +228,13 @@ def generate(day: date) -> int:
         # Don't fail the pipeline on a transient AI outage; skip today's report.
         print(f"{day}: AI report skipped ({e}).")
         return 0
-    # Map returned scores back to (accession_no, line_no) via the id we passed in.
-    by_id = {p["id"]: p for p in result.get("picks", [])}
+    # Map returned scores back to (accession_no, line_no) via the id we passed in,
+    # keeping only ids we sent: a hallucinated id would be an orphan score row.
+    sent = {i["id"] for i in items}
+    by_id = {p["id"]: p for p in result.get("picks", []) if p.get("id") in sent}
+    if len(by_id) < len(items):
+        # Not fatal: the misses have no score row, so the next run retries them.
+        print(f"model returned {len(by_id)}/{len(items)} picks; the rest retry next run.")
 
     with SessionLocal() as session:
         session.execute(
@@ -252,8 +279,10 @@ def generate(day: date) -> int:
 
 
 def main(argv: list[str]) -> None:
+    """``python -m scraper.ai_report [YYYY-MM-DD] [lookback_days]``."""
     day = dateparser.parse(argv[0]).date() if argv else date.today()
-    generate(day)
+    lookback = int(argv[1]) if len(argv) > 1 else LOOKBACK_DAYS
+    generate(day, lookback)
 
 
 if __name__ == "__main__":

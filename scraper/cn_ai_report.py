@@ -51,7 +51,7 @@ MAX_PICKS = int(os.environ.get("CN_AI_MAX_PICKS") or 40)  # hard cap to bound co
 # How far back to look for still-unscored records. A-share insiders disclose within
 # 2 trading days and 东方财富 keeps adding records to an already-past 变动日期, so
 # scoring only the freshest day would permanently miss the late arrivals. Defaults to
-# the prune retention window: every record we still store gets scored exactly once.
+# the page's 7-day window, so every record the page shows gets scored exactly once.
 LOOKBACK_DAYS = int(os.environ.get("CN_AI_LOOKBACK_DAYS") or 7)
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 

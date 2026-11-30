@@ -23,6 +23,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 from dateutil import parser as dateparser
@@ -36,6 +37,9 @@ from scraper.cn_ai_report import ENDPOINT, FALLBACK_MODELS, MODEL
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY")
 CHANNELS_PATH = Path(__file__).with_name("yt_channels.json")
+# A video's day is its US Eastern date: the channels cover US stocks, so a recap
+# posted at 9pm ET belongs to that trading day, not to the next UTC date.
+MARKET_TZ = ZoneInfo("America/New_York")
 
 # `or` so an empty env value from CI falls back to the default too.
 LOOKBACK_DAYS = int(os.environ.get("YT_LOOKBACK_DAYS") or 3)
@@ -96,7 +100,9 @@ _INSTRUCTIONS = (
     "`score` 是 0-100 的整数，表示博主对这只股票的看好程度：85 以上是强烈看多或重点推荐，"
     "60-84 看多，41-59 中性观望，16-40 看空，15 以下强烈看空。只按博主的表态和语气打分，"
     "并与 `stance` 保持一致。"
-    "只是顺带提到、没有表态的不要列。没有就返回空数组。"
+    "只是顺带提到、没有表态的不要列。只列已上市、能在交易所买卖的个股或 ETF；"
+    "未上市公司（如 OpenAI、Anthropic、SpaceX）即使博主讨论了也不要列，更不要编造代码。"
+    "没有就返回空数组。"
 )
 
 
@@ -112,7 +118,7 @@ def _video(channel: dict, video_id: str, title: str, published: str) -> dict:
         "channel_name": channel["name"],
         "title": title,
         "published_at": published_at.isoformat(),
-        "publish_date": published_at.date().isoformat(),
+        "publish_date": published_at.astimezone(MARKET_TZ).date().isoformat(),
     }
 
 
@@ -148,34 +154,61 @@ def _fetch_rss(channel: dict) -> list[dict]:
     raise last_exc
 
 
-def _fetch_api(channel: dict) -> list[dict]:
-    # A channel's uploads live in a playlist derived from its id: UULF is long-form
-    # videos only, UU is everything (used if the UULF playlist isn't available).
-    tail = channel["channel_id"][2:]
-    for prefix in ("UULF", "UU"):
+def _playlist(playlist_id: str) -> list[dict] | None:
+    """Newest items of an uploads playlist, or None if the playlist doesn't exist."""
+    resp = requests.get(
+        "https://www.googleapis.com/youtube/v3/playlistItems",
+        params={"part": "snippet", "playlistId": playlist_id, "maxResults": 15, "key": YOUTUBE_API_KEY},
+        timeout=30,
+    )
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    return resp.json().get("items", [])
+
+
+def _finished(video_ids: list[str]) -> set[str] | None:
+    """The ids that aren't live or scheduled (liveBroadcastContent "none").
+
+    A stream still airing or not yet started can't be analyzed, and trying would
+    burn its attempts before the replay exists. None when the lookup fails, so the
+    caller keeps everything rather than dropping a day's videos over a hiccup.
+    """
+    if not video_ids:
+        return set()
+    try:
         resp = requests.get(
-            "https://www.googleapis.com/youtube/v3/playlistItems",
-            params={
-                "part": "snippet",
-                "playlistId": prefix + tail,
-                "maxResults": 15,
-                "key": YOUTUBE_API_KEY,
-            },
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={"part": "snippet", "id": ",".join(video_ids[:50]), "key": YOUTUBE_API_KEY},
             timeout=30,
         )
-        if resp.status_code == 404:
-            continue
         resp.raise_for_status()
-        return [
-            _video(
-                channel,
-                item["snippet"]["resourceId"]["videoId"],
-                item["snippet"]["title"],
-                item["snippet"]["publishedAt"],
-            )
-            for item in resp.json().get("items", [])
-        ]
-    return []
+        items = resp.json().get("items", [])
+    except (requests.RequestException, ValueError):
+        return None
+    return {i["id"] for i in items if i.get("snippet", {}).get("liveBroadcastContent", "none") == "none"}
+
+
+def _fetch_api(channel: dict) -> list[dict]:
+    # A channel's uploads live in playlists derived from its id: UULF holds long-form
+    # uploads and UULV live-stream replays (neither has Shorts), UU holds everything
+    # and is only the fallback when neither exists. UULF alone misses every channel
+    # that publishes by streaming.
+    tail = channel["channel_id"][2:]
+    items, found = [], False
+    for prefix in ("UULF", "UULV"):
+        got = _playlist(prefix + tail)
+        if got is not None:
+            found = True
+            items.extend(got)
+    if not found:
+        items = _playlist("UU" + tail) or []
+    videos = {}
+    for item in items:
+        vid = item["snippet"]["resourceId"]["videoId"]
+        videos[vid] = _video(channel, vid, item["snippet"]["title"], item["snippet"]["publishedAt"])
+    done = _finished(list(videos))
+    return [v for vid, v in videos.items() if done is None or vid in done]
 
 
 def fetch_recent(channels: list[dict], today: date | None = None) -> tuple[list[dict], int]:

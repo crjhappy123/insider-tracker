@@ -14,6 +14,7 @@
   var RANGES = [["3月", 63], ["6月", 126], ["1年", 250], ["全部", 0]];
   var MAS = [[5, "#f59e0b"], [20, "#a855f7"], [60, "#06b6d4"]];
   var MAX_CALLS = 20; // blogger calls listed under the chart (all of them are marked on it)
+  var MAX_ROWS = 20; // insider buys listed under the chart (likewise all marked)
 
   var libPromise = null;
   var root = null;
@@ -459,8 +460,10 @@
     var m = data.market;
     var html = "";
     if (data.insider && data.insider.length) {
-      html += '<section class="kd-sec"><h4>内部人买入<span>' + (m === "cn" ? "董监高增持" : "Form 4") + " · 近 7 天</span></h4>" +
-        data.insider.slice().reverse().map(function (r) {
+      var ni = data.insider.length;
+      html += '<section class="kd-sec"><h4>内部人买入<span>' + (m === "cn" ? "董监高增持" : "Form 4") + " · " +
+        (ni > MAX_ROWS ? "最近 " + MAX_ROWS + " 笔，共 " + ni + " 笔" : ni + " 笔") + "（自 " + esc(data.insider[0].date) + "）</span></h4>" +
+        data.insider.slice(-MAX_ROWS).reverse().map(function (r) {
           return '<div class="kd-row"><span class="kd-d">' + esc(String(r.date || "").slice(5)) + "</span>" +
             '<span class="kd-who">' + esc(r.name) + (r.title ? " · " + esc(r.title) : "") + "</span>" +
             '<span class="kd-num">' + Number(r.shares || 0).toLocaleString() + " 股 @ " + (m === "cn" ? "¥" : "$") + px(r.price || 0) + "</span>" +

@@ -502,7 +502,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=2" defer></script>
+<script src="/chart.js?v=3" defer></script>
 </body></html>`;
 }
 
@@ -710,6 +710,26 @@ export function parseFilters(url) {
   };
 }
 
+// Every query parameter any page or API reads. Anything else is ignored by the
+// handlers, so it must not split the cache either: otherwise `?x=<random>` turns
+// each request into a cache miss that reaches D1 (and, for /api/chart, Yahoo).
+const CACHE_PARAMS = [
+  "ticker", "insider", "code", "min_value", "min_market_cap", "limit",
+  "date", "channel", "stance", "q", "range", "symbol",
+];
+
+// The cache key for a request: path plus the known, non-empty params in a fixed
+// order, so `?b=1&a=2`, `?a=2&b=1&utm=x` and `?a=2&b=1&c=` share one entry.
+export function cacheKey(request) {
+  const url = new URL(request.url);
+  const key = new URL(url.origin + url.pathname);
+  for (const p of CACHE_PARAMS) {
+    const v = (url.searchParams.get(p) || "").trim();
+    if (v) key.searchParams.set(p, v);
+  }
+  return new Request(key.toString(), { method: "GET" });
+}
+
 // Serve GETs from Cloudflare's edge cache when possible, so repeated/burst
 // traffic is absorbed at the edge and never reaches D1. Data changes ~daily, so
 // a short TTL is plenty fresh. This is the main app-level DDoS mitigation.
@@ -717,7 +737,7 @@ export function parseFilters(url) {
 // `build` returns the body, or {body, sMaxAge} to pick the edge TTL per response
 // (e.g. cache a failed upstream fetch briefly and a good one for longer).
 export async function serveCached(context, contentType, build, sMaxAge = 300) {
-  const { request } = context;
+  const request = cacheKey(context.request);
   const cache = caches.default;
   const cached = await cache.match(request);
   if (cached) return cached;

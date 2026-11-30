@@ -52,6 +52,7 @@ YT_VIDEO_COLUMNS = [
     "publish_date", "stance", "summary", "views", "stocks", "model", "attempts",
     "created_at",
 ]
+CN_KLINE_COLUMNS = ["code", "bars", "updated_at"]
 YT_MACRO_COLUMNS = [
     "report_date", "stance", "headline", "content", "video_count", "model",
     "created_at",
@@ -69,13 +70,16 @@ TABLES = {
     "cn_daily_reports": (REPORT_COLUMNS, "INSERT OR REPLACE"),
     "cn_ai_scores": (CN_SCORE_COLUMNS, "INSERT OR REPLACE"),
     "cn_leaderboard": (LEADERBOARD_COLUMNS, "INSERT OR REPLACE"),
+    "cn_kline": (CN_KLINE_COLUMNS, "INSERT OR REPLACE"),
     "yt_videos": (YT_VIDEO_COLUMNS, "INSERT OR REPLACE"),
     "yt_macro_reports": (YT_MACRO_COLUMNS, "INSERT OR REPLACE"),
 }
 # Tables whose rows are date-windowed by `--since`: filter column -> ORDER BY.
+# ai_scores filters on when the score was written, so a run pushes only its own.
 SINCE_COLUMN = {
     "transactions": ("filing_date", "filing_date, id"),
     "cn_transactions": ("change_date", "change_date, change_id"),
+    "ai_scores": ("created_at", "created_at"),
 }
 
 
@@ -90,7 +94,10 @@ def _sql_literal(v) -> str:
 def main(argv: list[str]) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--table", choices=list(TABLES), default="transactions")
-    ap.add_argument("--since", help="transactions only: export filing_date >= this ISO date")
+    ap.add_argument(
+        "--since",
+        help="transactions / cn_transactions / ai_scores only: export rows dated >= this ISO date",
+    )
     ap.add_argument("--db", default=DB_PATH.replace("sqlite:///", ""), help="source SQLite file")
     args = ap.parse_args(argv)
 

@@ -1,0 +1,55 @@
+"""A-share K-line bars (cn_kline): which codes get refreshed, and failure handling.
+No network: 东方财富 is stubbed."""
+import json
+from datetime import date
+
+import pytest
+
+from app.db import SessionLocal, init_db
+from app.models import CnKline, CnLeaderboard, CnTransaction
+from scraper import cn_kline
+
+
+def _txn(change_id, code, exchange="SH"):
+    return CnTransaction(
+        change_id=change_id, change_date=date(2026, 11, 27), code=code, exchange=exchange,
+        company_name="公司", insider_name="某人", shares=100, price=10, value=1000,
+    )
+
+
+@pytest.fixture()
+def kline_db():
+    init_db()
+    with SessionLocal() as s:
+        for model in (CnKline, CnLeaderboard, CnTransaction):
+            s.query(model).delete()
+        s.add_all([_txn("1", "600519"), _txn("2", "600519"), _txn("3", "002738", "SZ")])
+        s.add(CnLeaderboard(ticker="601615", company_name="明阳智能"))
+        s.commit()
+
+
+def test_refreshes_every_linked_code_once_with_its_exchange(kline_db, monkeypatch):
+    asked = []
+
+    def fake_bars(code, exchange=None):
+        asked.append((code, exchange))
+        return [["2026-11-27", 1.0, 2.0, 0.5, 1.5, 100]]
+
+    monkeypatch.setattr(cn_kline, "daily_bars", fake_bars)
+    assert cn_kline.refresh() == (3, 0)
+    assert asked == [("002738", "SZ"), ("600519", "SH"), ("601615", None)]
+    with SessionLocal() as s:
+        row = s.get(CnKline, "600519")
+        assert json.loads(row.bars) == [["2026-11-27", 1.0, 2.0, 0.5, 1.5, 100]]
+
+
+def test_a_failed_fetch_keeps_the_previous_bars(kline_db, monkeypatch):
+    with SessionLocal() as s:
+        s.add(CnKline(code="600519", bars="[[\"old\"]]", updated_at="2026-11-26T00:00:00+00:00"))
+        s.commit()
+    monkeypatch.setattr(cn_kline, "daily_bars", lambda code, exchange=None: None)
+    assert cn_kline.refresh() == (0, 3)
+    with SessionLocal() as s:
+        assert s.get(CnKline, "600519").bars == "[[\"old\"]]"
+    with pytest.raises(SystemExit):
+        cn_kline.main([])

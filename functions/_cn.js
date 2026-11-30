@@ -24,6 +24,11 @@ export { parseFilters, serveCached } from "./_shared.js";
 // scaled to the A-share cap distribution rather than copying the US $1B.
 const MIN_DISPLAY_MKTCAP = 5e9; // ¥50亿
 
+// The table, KPIs, report picks and digest cover the latest WINDOW_DAYS 变动日期.
+// D1 keeps more history (see scraper/prune.py) for the K-line panel and the API.
+const WINDOW_DAYS = 7;
+const IN_WINDOW = "date((SELECT MAX(change_date) FROM cn_transactions), ?)";
+
 // Descending [threshold, tier class]. Thresholds are the US ones converted at a
 // rough ¥7/$ and rounded to the round numbers A-share investors actually use:
 // 超大 ≥¥1万亿, 大 ≥¥500亿, 中 ≥¥100亿, 小 ≥¥30亿, else 微型/未知.
@@ -74,9 +79,9 @@ export async function queryTransactions(db, f) {
 // Per-company rollup for the HTML table: one row per 股票代码, summing 增持金额
 // and 增持笔数 across the retention window (mirrors the US page's rolled-up view).
 export async function queryTickerRollup(db, f) {
-  const where = [];
+  const where = [`t.change_date >= ${IN_WINDOW}`];
   const having = [];
-  const binds = [];
+  const binds = [`-${WINDOW_DAYS - 1} days`];
   if (f.ticker) {
     // Accept a code fragment or a company-name fragment — A-share users search
     // by name at least as often as by code.
@@ -135,7 +140,7 @@ const REPORT_MAX_PICKS = 12;
 
 // Latest AI daily report, with the best-scored pick per company as its picks.
 //
-// The picks span the whole retained window rather than the report's own day:
+// The picks span the page's 7-day window rather than the report's own day:
 // scoring is windowed (see scraper/cn_ai_report.py), so a record disclosed late is
 // scored under a later report_date than its 变动日期 — keying the picks to
 // report_date would hide exactly those records.
@@ -158,9 +163,10 @@ export async function latestReport(db) {
           "a.score, a.rating, a.comment " +
           "FROM cn_ai_scores a " +
           "JOIN cn_transactions t ON t.change_id = a.change_id " +
-          "WHERE a.score IS NOT NULL " +
+          `WHERE a.score IS NOT NULL AND t.change_date >= ${IN_WINDOW} ` +
           "ORDER BY a.score DESC, t.change_date DESC, t.value DESC"
       )
+      .bind(`-${WINDOW_DAYS - 1} days`)
       .all();
     // One block per company (dedupe by code; rows are score-desc ordered).
     const seen = new Set();

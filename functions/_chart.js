@@ -173,8 +173,29 @@ export async function queryEvents(db, { symbol, market }) {
   };
 }
 
+// 前复权 bars the A-share workflow stored (scraper/cn_kline.py), if fresh enough.
+// 东方财富 doesn't answer Cloudflare, so for most A-share codes this is the only way
+// to get adjusted prices; the live fetch below then falls back to unadjusted Yahoo.
+const STORED_MAX_AGE_DAYS = 4; // the workflow runs twice a day; allow a long weekend
+
+async function storedBars(db, symbol) {
+  try {
+    const row = await db.prepare("SELECT bars, updated_at FROM cn_kline WHERE code = ?").bind(symbol).first();
+    if (!row || Date.now() - Date.parse(row.updated_at) > STORED_MAX_AGE_DAYS * 864e5) return null;
+    const bars = JSON.parse(row.bars);
+    return Array.isArray(bars) && bars.length
+      ? { bars: bars.slice(-MAX_BARS), name: null, currency: "CNY", source: "东方财富" }
+      : null;
+  } catch {
+    return null; // table may not exist yet
+  }
+}
+
 export async function buildChart(db, sym) {
-  const [bars, events] = await Promise.all([fetchBars(sym), queryEvents(db, sym)]);
+  const [bars, events] = await Promise.all([
+    (sym.market === "cn" && (await storedBars(db, sym.symbol))) || fetchBars(sym),
+    queryEvents(db, sym),
+  ]);
   return {
     symbol: sym.symbol,
     market: sym.market,

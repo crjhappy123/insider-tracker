@@ -89,6 +89,15 @@ MIN_MARKET_CAP=0 python -m scraper.ingest 2026-08-24           # disable the fil
 The site also has a **Min mkt cap** filter and a **Mkt Cap** column. Note this is
 an estimate for coarse screening, not a real-time quote.
 
+### AI scores (US)
+
+`python -m scraper.ai_report 2026-11-24` scores every open-market buy filed in the
+last `AI_LOOKBACK_DAYS` (default 7) that has no score yet, at companies of at least
+`AI_MIN_MARKET_CAP` (default $1B — the page's display floor, so every row shown gets
+a score), up to `AI_MAX_PICKS` (60) per run; the rest wait for the next run. The
+daily workflow first pulls `transactions`, `ai_scores` and `companies` from D1 so it
+sees earlier days, then pushes back only the days it ingested and the scores it wrote.
+
 ### Automate (daily cron)
 
 Add to `crontab -e` to ingest yesterday every morning:
@@ -156,8 +165,8 @@ python -m scraper.cn_leaderboard            # durable 日/周/季/年 boards
 python -m scraper.prune --market cn         # rolling retention window
 ```
 
-Unlike the US side, scoring covers a **window** of 变动日期 (`CN_AI_LOOKBACK_DAYS`,
-default 7 = the retention window) and only records that have no score yet. A-share
+Like the US side, scoring covers a **window** of 变动日期 (`CN_AI_LOOKBACK_DAYS`,
+default 7 = the page's window) and only records that have no score yet. A-share
 disclosures keep landing on days already past, and a 总市值 missed by a failed quote
 only becomes known later — scoping to the freshest day alone left most records
 permanently unscored. `CN_AI_MIN_MARKET_CAP` (default ¥50亿, matching the page's
@@ -197,8 +206,13 @@ existed show "—"). The three pages, each with a ◀ date ▶ picker:
   ending on it (area = creators who took a side, color = which side), above the
   看多 / 看空 / 分歧 board ranked by how many creators made the call.
 
-Days are the video's UTC `publish_date`. `.github/workflows/yt-views.yml` runs twice
-a day: ingest, then macro reports; it keeps 30 days of videos in D1 (reports are kept).
+A video's day is its **US Eastern** publish date (a 9pm-ET recap belongs to that
+trading day). Listing reads both the channel's long-form uploads (`UULF`) and its
+live-stream replays (`UULV`), skipping streams still airing or scheduled — channels
+that publish by streaming were missed entirely before. Unlisted companies (OpenAI,
+Anthropic…) are not recorded as stock calls. `.github/workflows/yt-views.yml` runs
+twice a day: ingest, then macro reports; it keeps 30 days of videos in D1 (reports
+are kept).
 
 - `GEMINI_API_KEY` — required, or nothing gets analyzed and the pages stay empty.
   The free tier allows 8 hours of YouTube video a day, so each run analyzes at most
@@ -234,7 +248,23 @@ A-shares: one row per 增持 record (`cn_transactions`), keyed on 东方财富's
 
 Both sides also have `*_companies` (market cap), `*_daily_reports` (AI summary),
 `*_ai_scores`, and a durable `*_leaderboard` that survives the rolling prune so
-the quarterly/yearly boards have history.
+the quarterly/yearly boards have history. `cn_kline` holds each linked A-share
+code's 前复权 daily bars for the K-line panel.
+
+**Retention**: `scraper.prune` keeps `RETENTION_DAYS` (default **90**) of
+transactions, scores and reports. The pages, the digest and the A-share report picks
+roll up only the latest **7** data days (`WINDOW_DAYS` in `functions/_query.js` /
+`_cn.js`); the older rows feed the K-line panel's insider markers and the JSON API.
+A `RETENTION_DAYS` repo variable, if set, overrides the default.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q   # scrapers, ingest, AI selection, prune
+npm test                        # Pages Functions logic (node --test)
+```
+
+`.github/workflows/tests.yml` runs both on every push to `main` and on PRs.
 
 ## Deploy to Cloudflare (Pages + D1)
 

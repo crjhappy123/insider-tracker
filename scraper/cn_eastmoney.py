@@ -236,6 +236,41 @@ def daily_closes(code: str | None, exchange: str | None = None) -> dict[str, flo
     return closes
 
 
+def daily_bars(code: str, exchange: str | None = None, limit: int = 400) -> list[list] | None:
+    """The last `limit` 前复权 daily bars as [date, open, high, low, close, volume].
+
+    Volume is in 手 (lots of 100), as 东方财富 reports it. None if the request fails.
+    """
+    time.sleep(0.3)  # be gentle; the kline host rate-limits bursts with 502s
+    payload = _get_json(
+        _KLINE,
+        {
+            "secid": secid(code, exchange),
+            "klt": "101",  # daily
+            "fqt": "1",  # 前复权
+            # No `beg`: with beg=0 the host ignores lmt and returns the whole listing
+            # history (since the 1990s, with negative 前复权 prices at the start).
+            "end": "20500101",
+            "lmt": str(limit),
+            "fields1": "f1,f2,f3",
+            "fields2": "f51,f52,f53,f54,f55,f56",  # date, open, close, high, low, volume
+        },
+    )
+    if payload is None:
+        return None
+    bars = []
+    for line in (payload.get("data") or {}).get("klines") or []:
+        parts = line.split(",")
+        if len(parts) < 6:
+            continue
+        try:
+            d, o, c, h, l, v = parts[0], *map(float, parts[1:6])
+        except ValueError:
+            continue
+        bars.append([d, round(o, 3), round(h, 3), round(l, 3), round(c, 3), int(v)])
+    return bars or None
+
+
 def close_on(code: str | None, day: str, exchange: str | None = None) -> float | None:
     """Close on ``day`` (ISO), falling back to the nearest prior trading day."""
     closes = daily_closes(code, exchange)

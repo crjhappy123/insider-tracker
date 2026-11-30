@@ -192,6 +192,15 @@ CREATE INDEX IF NOT EXISTS ix_yt_published ON yt_videos(published_at);
 CREATE INDEX IF NOT EXISTS ix_yt_channel   ON yt_videos(channel_id);
 CREATE INDEX IF NOT EXISTS ix_yt_stance    ON yt_videos(stance);
 
+-- A-share 前复权 daily bars for the K-line panel, one JSON series per code
+-- (scraper/cn_kline.py). 东方财富 doesn't answer Cloudflare, so the A-share workflow
+-- fetches them; /api/chart falls back to a live fetch for codes not stored here.
+CREATE TABLE IF NOT EXISTS cn_kline (
+  code       TEXT PRIMARY KEY,
+  bars       TEXT NOT NULL,               -- JSON [[date, open, high, low, close, volume], ...]
+  updated_at TEXT NOT NULL                -- ISO timestamp (UTC)
+);
+
 -- One AI macro report per day, condensed from that day's analyzed yt_videos
 -- (scraper/yt_macro.py). Kept past the 30-day video prune: rows are tiny.
 CREATE TABLE IF NOT EXISTS yt_macro_reports (

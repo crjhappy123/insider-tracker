@@ -20,6 +20,10 @@ export { parseFilters, serveCached } from "./_shared.js";
 // or below this. The "Min mkt cap" filter can only raise it, never lower it.
 const MIN_DISPLAY_MKTCAP = 1e9; // $1B
 
+// The table, KPIs and digest roll up the latest WINDOW_DAYS filing days. D1 keeps
+// more history (see scraper/prune.py) for the K-line panel and the JSON API.
+const WINDOW_DAYS = 7;
+
 // Descending [threshold, tier class]: mega ≥$200B, large ≥$10B, mid ≥$2B,
 // small ≥$300M, else micro/unknown.
 const MCAP_TIERS = [
@@ -78,9 +82,11 @@ export async function queryTransactions(db, f) {
 // summing buy value and buy count across the retention window. The JSON API
 // stays per-transaction (queryTransactions); the page shows this rolled-up view.
 export async function queryTickerRollup(db, f) {
-  const where = [];
+  // Anchored on the newest filing day in the table, not today, so a weekend or a
+  // stalled ingest still shows a full week.
+  const where = ["t.filing_date >= date((SELECT MAX(filing_date) FROM transactions), ?)"];
   const having = [];
-  const binds = [];
+  const binds = [`-${WINDOW_DAYS - 1} days`];
   if (f.ticker) {
     where.push("t.ticker = ?");
     binds.push(f.ticker.toUpperCase());

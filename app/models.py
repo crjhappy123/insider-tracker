@@ -248,6 +248,21 @@ class YtMacroReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class CnKline(Base):
+    """One A-share code's 前复权 daily bars, refreshed whole each A-share run.
+
+    Backs the K-line panel: 东方财富 doesn't answer Cloudflare's servers, so the
+    A-share workflow (where it does) fetches them. A whole-series blob rather than
+    a row per day because 前复权 rewrites every past price after each dividend.
+    """
+
+    __tablename__ = "cn_kline"
+
+    code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    bars: Mapped[str] = mapped_column(String)  # JSON [[date, open, high, low, close, volume], ...]
+    updated_at: Mapped[str] = mapped_column(String(32))
+
+
 class CnLeaderboard(Base):
     """Durable A-share AI leaderboard; `ticker` holds the 6-digit 股票代码.
 

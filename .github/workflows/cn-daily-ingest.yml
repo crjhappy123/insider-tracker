@@ -74,6 +74,17 @@ jobs:
           [ -s cn_data.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_data.sql || echo "no A-share rows to push"
           [ -s cn_companies.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_companies.sql || echo "no companies to push"
 
+      # 前复权 daily bars for the K-line panel: /api/chart runs on Cloudflare, which
+      # 东方财富 doesn't answer, so they're fetched here and stored in D1.
+      - name: Refresh A-share K-line bars
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python -m scraper.cn_kline
+          python -m scraper.export_d1 --table cn_kline > cn_kline.sql
+          [ -s cn_kline.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_kline.sql || echo "no bars to push"
+
       - name: Generate AI report + scores
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -93,8 +104,9 @@ jobs:
           [ -s cn_reports.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_reports.sql || echo "no report to push"
           [ -s cn_scores.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_scores.sql || echo "no scores to push"
 
-      # Keep only the rolling retention window (default 7 days) in D1. `--market cn`
-      # so the US tables are untouched by this workflow.
+      # Keep only the rolling retention window (default 90 days) in D1, and drop bars
+      # for codes nothing links to any more. `--market cn` so the US tables are
+      # untouched by this workflow.
       - name: Prune old A-share data from D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
