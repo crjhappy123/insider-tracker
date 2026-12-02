@@ -230,13 +230,6 @@ body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
 .tablecard{border-radius:14px;box-shadow:var(--shadow)}
 .tag{color:var(--muted);font-size:.82rem}
-/* The page's lead sentence: the week's money, in large tabular figures. */
-.headline{max-width:46em;margin:-.2rem 0 .35rem;font-size:clamp(1.12rem,1.6vw,1.38rem);line-height:1.6;
-  font-weight:500;color:var(--ink2);text-wrap:pretty}
-.headline b{font-size:1.18em;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.headline b.up{color:var(--buy)}
-.headline .ticker{display:inline;font-size:1.05em}
-.headline-sub{margin:0 0 1.4rem;font-size:.8rem;color:var(--muted)}
 /* filters: a plain row above the table, not another card */
 form.filters{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;margin:1.4rem 0 .9rem}
 .filters label{display:flex;flex-direction:column;font-size:.72rem;font-weight:600;color:var(--muted);gap:.35rem}

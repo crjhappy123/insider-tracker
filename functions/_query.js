@@ -222,37 +222,14 @@ const LABELS = {
   colBought: "买入额",
 };
 
-// Headline stats over the rolled-up (per-company) rows.
-function computeStats(rows) {
-  let buyValue = 0,
-    buys = 0,
-    top = null,
-    latest = "";
-  for (const r of rows) {
-    const v = Number(r.value) || 0;
-    buyValue += v;
-    buys += Number(r.buy_count) || 0;
-    if (!top || v > (Number(top.value) || 0)) top = r;
-    if (r.filing_date > latest) latest = r.filing_date;
-  }
-  return { companies: rows.length, buys, buyValue, top, latest };
-}
-
-// The page's lead: one sentence that says how much insiders put in, and where.
-function headline(s) {
-  if (!s.companies) return "";
-  // SEC names run long ("STARWOOD PROPERTY TRUST, INC."); the ticker alone reads fine.
-  const co = s.top.company_name || "";
-  const name = co && co.length <= 24 ? `（${esc(co)}）` : "";
-  return `<p class="headline">近 7 个申报日，<b>${num(s.companies)}</b> 家公司的内部人在公开市场买入了
-    <b class="up">${money(s.buyValue)}</b>，共 ${num(s.buys)} 笔。金额最大的是
-    <span class="ticker">${esc(s.top.ticker || "—")}</span>${name}，<b>${money(s.top.value)}</b>。</p>
-  <p class="headline-sub">数据截至 ${esc(s.latest)}，每天从 SEC EDGAR 更新两次。只列市值 $1B 以上的公司。</p>`;
+// Newest data day among the rows, for the page subtitle.
+function latestDay(rows) {
+  return rows.reduce((m, r) => (r.filing_date > m ? r.filing_date : m), "");
 }
 
 // Render the full HTML page.
 export function renderPage(rows, f, report, boards) {
-  const s = computeStats(rows);
+  const latest = latestDay(rows);
 
   const bodyRows = rows.length
     ? rows
@@ -293,9 +270,8 @@ export function renderPage(rows, f, report, boards) {
   const body = `
 <div class="page-head">
   <h1>美股 Insider</h1>
-  <span class="tag">SEC Form 4 披露的公开市场买入</span>
+  <span class="tag">SEC Form 4 披露的公开市场买入${latest ? `，数据截至 ${esc(latest)}` : ""}</span>
 </div>
-${headline(s)}
 
 ${reportCard}
 

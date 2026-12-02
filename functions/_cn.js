@@ -218,34 +218,14 @@ const LABELS = {
   colBought: "增持额",
 };
 
-// Headline stats over the rolled-up (per-company) rows.
-function computeStats(rows) {
-  let buyValue = 0,
-    buys = 0,
-    top = null,
-    latest = "";
-  for (const r of rows) {
-    const v = Number(r.value) || 0;
-    buyValue += v;
-    buys += Number(r.buy_count) || 0;
-    if (!top || v > (Number(top.value) || 0)) top = r;
-    if (r.change_date > latest) latest = r.change_date;
-  }
-  return { companies: rows.length, buys, buyValue, top, latest };
-}
-
-// The page's lead: one sentence that says how much insiders put in, and where.
-function headline(s) {
-  if (!s.companies) return "";
-  return `<p class="headline">近 7 天，<b>${num(s.companies)}</b> 家公司的董监高在二级市场增持了
-    <b class="up">${money(s.buyValue)}</b>，共 ${num(s.buys)} 笔。金额最大的是
-    <span class="ticker">${esc(s.top.code || "—")}</span>（${esc(s.top.company_name || "")}），<b>${money(s.top.value)}</b>。</p>
-  <p class="headline-sub">数据截至 ${esc(s.latest)}，来自东方财富，每天更新。</p>`;
+// Newest data day among the rows, for the page subtitle.
+function latestDay(rows) {
+  return rows.reduce((m, r) => (r.change_date > m ? r.change_date : m), "");
 }
 
 // Render the full A-share page.
 export function renderPage(rows, f, report, boards) {
-  const s = computeStats(rows);
+  const latest = latestDay(rows);
 
   const bodyRows = rows.length
     ? rows
@@ -286,9 +266,8 @@ export function renderPage(rows, f, report, boards) {
   const body = `
 <div class="page-head">
   <h1>A股 Insider</h1>
-  <span class="tag">董监高在二级市场的增持</span>
+  <span class="tag">董监高在二级市场的增持${latest ? `，数据截至 ${esc(latest)}` : ""}</span>
 </div>
-${headline(s)}
 
 ${reportCard}
 
