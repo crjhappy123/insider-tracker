@@ -92,6 +92,65 @@ export const PAGE_SCRIPT = `<script>
     }).catch(function(){});
   });
 
+  // Phones: swipe left / right for the next / previous page in nav order
+  // (美股 → A股 → 个股观点 → 宏观报告 → 热力图), read from the sidebar links.
+  // Skipped where a sideways swipe already means something: areas that scroll
+  // sideways, form fields, the K-line panel, and the screen edges (the browser's
+  // own back gesture). A pill names the target page while the finger moves.
+  (function(){
+    var mq=matchMedia('(max-width:860px)'), pages=[];
+    [].forEach.call(document.querySelectorAll('.side > a.nav-item'),function(a){
+      var sub=a.nextElementSibling;
+      if(sub&&sub.classList.contains('nav-sub'))[].forEach.call(sub.querySelectorAll('a'),function(s){pages.push(s);});
+      else pages.push(a);
+    });
+    function norm(p){ return p.length>1&&p.charAt(p.length-1)==='/'?p.slice(0,-1):p; }
+    var here=norm(location.pathname), cur=-1;
+    pages.forEach(function(a,i){ if(norm(new URL(a.href).pathname)===here)cur=i; });
+    if(cur<0)return;
+    var hint=document.createElement('div');
+    hint.className='swipe-hint'; hint.setAttribute('aria-hidden','true');
+    document.body.appendChild(hint);
+    var x0=0,y0=0,t0=0,on=false, GO=70;
+    function reset(){ on=false; hint.className='swipe-hint'; }
+    function scrollsX(el){
+      for(;el&&el!==document.body;el=el.parentElement){
+        if(el.scrollWidth>el.clientWidth+2){
+          var o=getComputedStyle(el).overflowX; if(o==='auto'||o==='scroll')return true;
+        }
+      }
+      return false;
+    }
+    function target(dx){ var n=cur+(dx<0?1:-1); return n>=0&&n<pages.length?n:-1; }
+    document.addEventListener('touchstart',function(e){
+      reset();
+      if(!mq.matches||e.touches.length!==1||document.documentElement.classList.contains('kd-open'))return;
+      var t=e.touches[0];
+      if(t.clientX<24||t.clientX>innerWidth-24)return;
+      if(e.target.closest('input,select,textarea,.kd-root')||scrollsX(e.target))return;
+      x0=t.clientX; y0=t.clientY; t0=Date.now(); on=true;
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){
+      if(!on)return;
+      var t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
+      if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){ reset(); return; }
+      var n=target(dx);
+      if(Math.abs(dx)<30||n<0){ hint.className='swipe-hint'; return; }
+      var name=pages[n].textContent.trim();
+      hint.textContent=dx<0?name+' \\u203a':'\\u2039 '+name;
+      hint.className='swipe-hint show '+(dx<0?'r':'l')+(Math.abs(dx)>=GO?' go':'');
+    },{passive:true});
+    document.addEventListener('touchend',function(e){
+      if(!on)return;
+      on=false;
+      var t=e.changedTouches[0], dx=t.clientX-x0, dy=t.clientY-y0, n=target(dx);
+      if(n>=0&&Math.abs(dx)>=GO&&Math.abs(dx)>2*Math.abs(dy)&&Date.now()-t0<800)location.href=pages[n].href;
+      else reset();
+    },{passive:true});
+    document.addEventListener('touchcancel',reset,{passive:true});
+    window.addEventListener('pageshow',reset); // back from the next page (bfcache)
+  })();
+
   var tbody=document.querySelector('table tbody');
   if(!tbody)return;
 
@@ -410,6 +469,14 @@ tbody tr.mc-mid   .mcap{color:var(--mc-mid)}
   table.ins tr.detail>td{display:block;padding:.2rem 1rem .8rem;white-space:pre-wrap}
   table.ins tbody tr:last-child{border-bottom:none}
 }
+/* Phones: the pill naming the page a sideways swipe will open (PAGE_SCRIPT). */
+.swipe-hint{position:fixed;top:50%;z-index:40;padding:.45rem .85rem;border-radius:999px;font-size:.84rem;font-weight:600;
+  color:var(--ink2);background:var(--surface);border:1px solid var(--border);box-shadow:0 4px 16px rgba(0,0,0,.12);
+  opacity:0;pointer-events:none;transform:translateY(-50%);transition:opacity .12s,color .12s,background .12s}
+.swipe-hint.r{right:.75rem}
+.swipe-hint.l{left:.75rem}
+.swipe-hint.show{opacity:1}
+.swipe-hint.go{color:#fff;background:var(--accent);border-color:transparent}
 /* ---- K-line panel (public/chart.js): a right-hand drawer, a bottom sheet on phones ---- */
 html.kd-open{overflow:hidden}
 .kd-root[hidden]{display:none}
