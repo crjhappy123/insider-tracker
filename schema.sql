@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS yt_videos (
 );
 CREATE INDEX IF NOT EXISTS ix_yt_published ON yt_videos(published_at);
 CREATE INDEX IF NOT EXISTS ix_yt_channel   ON yt_videos(channel_id);
+CREATE INDEX IF NOT EXISTS ix_yt_publish_date ON yt_videos(publish_date);
 CREATE INDEX IF NOT EXISTS ix_yt_stance    ON yt_videos(stance);
 
 -- A-share 前复权 daily bars for the K-line panel, one JSON series per code

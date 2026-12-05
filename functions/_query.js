@@ -22,11 +22,15 @@ const MIN_DISPLAY_MKTCAP = 1e9; // $1B
 // The table, KPIs and digest roll up the latest WINDOW_DAYS filing days. D1 keeps
 // more history (see scraper/prune.py) for the K-line panel and the JSON API.
 const WINDOW_DAYS = 7;
+const IN_WINDOW = "t.filing_date >= date((SELECT MAX(filing_date) FROM transactions), ?)";
 
 // Same rules as scraper/sanity.py: drop mistyped Form 4 rows (a $1.7M share
 // price, a trade dated 20 years before its filing) that would swamp every total.
+// The unary + keeps SQLite off ix_market_cap: "market_cap < 2e13" matches nearly
+// every row, so planning around that index reads almost the whole table, and D1
+// bills every row read.
 export function plausible(alias = "t") {
-  return `(${alias}.market_cap IS NULL OR ${alias}.market_cap < 2e13) AND ` +
+  return `(+${alias}.market_cap IS NULL OR +${alias}.market_cap < 2e13) AND ` +
     `(${alias}.trade_date IS NULL OR ${alias}.trade_date >= date(${alias}.filing_date, '-365 days'))`;
 }
 
@@ -90,7 +94,7 @@ export async function queryTransactions(db, f) {
 export async function queryTickerRollup(db, f) {
   // Anchored on the newest filing day in the table, not today, so a weekend or a
   // stalled ingest still shows a full week.
-  const where = ["t.filing_date >= date((SELECT MAX(filing_date) FROM transactions), ?)", plausible()];
+  const where = [IN_WINDOW, plausible()];
   const having = [];
   const binds = [`-${WINDOW_DAYS - 1} days`];
   if (f.ticker) {
@@ -114,11 +118,6 @@ export async function queryTickerRollup(db, f) {
     having.push("SUM(t.value) >= ?");
   }
 
-  // Best AI pick per company (highest score) drives the score pill + hover.
-  const bestPick =
-    "(SELECT a2.%COL% FROM ai_scores a2 " +
-    "JOIN transactions t2 ON t2.accession_no = a2.accession_no AND t2.line_no = a2.line_no " +
-    "WHERE t2.issuer_cik = t.issuer_cik AND " + plausible("t2") + " ORDER BY a2.score DESC LIMIT 1)";
   let sql =
     "SELECT MAX(t.filing_date) AS filing_date, MAX(t.trade_date) AS trade_date, " +
     "t.ticker AS ticker, MAX(t.company_name) AS company_name, t.issuer_cik AS issuer_cik, " +
@@ -126,14 +125,14 @@ export async function queryTickerRollup(db, f) {
     "SUM(t.shares) AS shares, SUM(t.value) AS value, " +
     "CASE WHEN SUM(t.shares) > 0 THEN SUM(t.value) / SUM(t.shares) END AS avg_price, " +
     "COALESCE(c.market_cap, MAX(t.market_cap)) AS eff_mktcap, " +
-    "MAX(a.score) AS ai_score, " +
-    bestPick.replace("%COL%", "rating") + " AS ai_rating, " +
-    bestPick.replace("%COL%", "comment") + " AS ai_comment " +
+    "MAX(a.score) AS ai_score " +
     "FROM transactions t " +
     "LEFT JOIN companies c ON c.cik = t.issuer_cik " +
     "LEFT JOIN ai_scores a ON a.accession_no = t.accession_no AND a.line_no = t.line_no";
   if (where.length) sql += " WHERE " + where.join(" AND ");
-  sql += " GROUP BY t.issuer_cik HAVING " + having.join(" AND ");
+  // "+t.issuer_cik" (same value) keeps SQLite reading just the window through
+  // ix_filing_date rather than walking another index over the whole table to group.
+  sql += " GROUP BY +t.issuer_cik HAVING " + having.join(" AND ");
   binds.push(mcapFloor); // matches the first HAVING condition
   if (f.minValue !== null) binds.push(f.minValue);
   sql += " ORDER BY MAX(t.filing_date) DESC, SUM(t.value) DESC LIMIT ?";
@@ -143,7 +142,31 @@ export async function queryTickerRollup(db, f) {
     .prepare(sql)
     .bind(...binds)
     .all();
-  return results || [];
+  const rows = results || [];
+  await attachBestPicks(db, rows);
+  return rows;
+}
+
+// The rating + comment behind each company's AI pill: its best-scored buy in the
+// window. One pass over the window's scored rows, merged here. (It used to be two
+// correlated subqueries per company, and each one re-read the whole table.)
+async function attachBestPicks(db, rows) {
+  if (!rows.some((r) => r.ai_score != null)) return;
+  const { results } = await db
+    .prepare(
+      "SELECT t.issuer_cik, a.rating, a.comment FROM transactions t " +
+        "JOIN ai_scores a ON a.accession_no = t.accession_no AND a.line_no = t.line_no " +
+        `WHERE ${IN_WINDOW} AND ${plausible()} ORDER BY a.score DESC`
+    )
+    .bind(`-${WINDOW_DAYS - 1} days`)
+    .all();
+  const best = new Map();
+  for (const p of results || []) if (!best.has(p.issuer_cik)) best.set(p.issuer_cik, p);
+  for (const r of rows) {
+    const p = best.get(r.issuer_cik);
+    r.ai_rating = p ? p.rating : null;
+    r.ai_comment = p ? p.comment : null;
+  }
 }
 
 // AI leaderboards over four windows (daily / weekly / quarterly / yearly), read

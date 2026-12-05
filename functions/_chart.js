@@ -113,6 +113,8 @@ async function rows(db, sql, ...binds) {
 
 // What the site knows about the stock: insider buys (the retained window), its
 // leaderboard entry (kept for a year) and bloggers' calls (last 30 days).
+// "+published_at" sorts the few matches instead of walking ix_yt_published over
+// every video; the date range then uses ix_yt_publish_date.
 export async function queryEvents(db, { symbol, market }) {
   const cn = market === "cn";
   const [insider, board, videos] = await Promise.all([
@@ -134,7 +136,7 @@ export async function queryEvents(db, { symbol, market }) {
     rows(
       db,
       "SELECT channel_name, publish_date, video_id, stocks FROM yt_videos " +
-        "WHERE stance IS NOT NULL AND stocks LIKE ? AND publish_date >= date('now', ?) ORDER BY published_at",
+        "WHERE stance IS NOT NULL AND stocks LIKE ? AND publish_date >= date('now', ?) ORDER BY +published_at",
       `%"${symbol}"%`,
       `-${CALL_DAYS} days`
     ),

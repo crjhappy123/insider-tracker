@@ -879,11 +879,19 @@ export function cacheKey(request) {
 //
 // `build` returns the body, or {body, sMaxAge} to pick the edge TTL per response
 // (e.g. cache a failed upstream fetch briefly and a good one for longer).
-export async function serveCached(context, contentType, build, sMaxAge = 300) {
+//
+// Data lands about twice a day, so 30 minutes at the edge costs little freshness,
+// and every miss is billed by D1 as rows read (the free plan stops at 5M a day).
+export async function serveCached(context, contentType, build, sMaxAge = 1800) {
   const request = cacheKey(context.request);
   const cache = caches.default;
   const cached = await cache.match(request);
   if (cached) return cached;
+
+  // The page modules swallow query errors and render that section empty, so
+  // watch the binding: a page built while D1 failed must not be cached.
+  const state = { failed: false };
+  if (context.env && context.env.DB) context.env = { ...context.env, DB: watchDb(context.env.DB, state) };
 
   const out = await build();
   const body = typeof out === "string" ? out : out.body;
@@ -892,10 +900,26 @@ export async function serveCached(context, contentType, build, sMaxAge = 300) {
     headers: {
       "content-type": contentType,
       // s-maxage: edge cache TTL; max-age: browser TTL.
-      "cache-control": `public, max-age=60, s-maxage=${ttl}`,
+      "cache-control": state.failed ? "no-store" : `public, max-age=60, s-maxage=${ttl}`,
       "access-control-allow-origin": "*",
     },
   });
-  context.waitUntil(cache.put(request, resp.clone()));
+  if (!state.failed) context.waitUntil(cache.put(request, resp.clone()));
   return resp;
+}
+
+// A D1 binding that sets state.failed when any query rejects (and still rejects).
+export function watchDb(db, state) {
+  const fail = (e) => {
+    state.failed = true;
+    throw e;
+  };
+  const wrap = (stmt) => ({
+    bind: (...args) => wrap(stmt.bind(...args)),
+    all: (...args) => stmt.all(...args).catch(fail),
+    first: (...args) => stmt.first(...args).catch(fail),
+    raw: (...args) => stmt.raw(...args).catch(fail),
+    run: (...args) => stmt.run(...args).catch(fail),
+  });
+  return { prepare: (sql) => wrap(db.prepare(sql)) };
 }

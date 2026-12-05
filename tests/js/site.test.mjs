@@ -5,7 +5,8 @@ import test from "node:test";
 
 import { parseSymbol } from "../../functions/_chart.js";
 import { buildDigest } from "../../functions/_digest.js";
-import { cacheKey, commentGist, esc, renderReport } from "../../functions/_shared.js";
+import { cacheKey, commentGist, esc, parseFilters, renderReport, watchDb } from "../../functions/_shared.js";
+import { queryTickerRollup } from "../../functions/_query.js";
 
 test("cacheKey keeps known params in a fixed order and drops the rest", () => {
   const key = (url) => cacheKey(new Request(url)).url;
@@ -72,4 +73,35 @@ test("renderReport lists one collapsible line per pick and escapes text", () => 
   assert.match(html, /<span class="pick-gist">稳健<\/span>/);
   assert.match(html, /&lt;b&gt;摘要/);
   assert.equal(renderReport({ title: "x", picks: [] }), "");
+});
+
+test("watchDb flags a failed query and still rejects", async () => {
+  const ok = { prepare: () => ({ bind() { return this; }, all: async () => ({ results: [1] }), first: async () => 1 }) };
+  const bad = { prepare: () => ({ bind() { return this; }, all: async () => { throw new Error("D1 limit"); } }) };
+  const s1 = { failed: false };
+  assert.deepEqual(await watchDb(ok, s1).prepare("x").bind(1).all(), { results: [1] });
+  assert.equal(s1.failed, false);
+  const s2 = { failed: false };
+  await assert.rejects(watchDb(bad, s2).prepare("x").all(), /D1 limit/);
+  assert.equal(s2.failed, true);
+});
+
+test("US rollup takes each company's best AI comment from one window query", async () => {
+  const seen = [];
+  const db = {
+    prepare(sql) {
+      seen.push(sql);
+      const results = sql.includes("GROUP BY")
+        ? [{ issuer_cik: "1", ai_score: 74 }, { issuer_cik: "2", ai_score: null }]
+        : [{ issuer_cik: "1", rating: "强", comment: "best" }, { issuer_cik: "1", rating: "弱", comment: "lower" }];
+      const stmt = { bind: () => stmt, all: async () => ({ results }) };
+      return stmt;
+    },
+  };
+  const rows = await queryTickerRollup(db, parseFilters(new URL("https://x/")));
+  assert.equal(seen.length, 2);
+  assert.ok(seen.every((sql) => !sql.includes("t2.")), "no per-company correlated subquery");
+  assert.ok(seen.every((sql) => sql.includes("+t.market_cap")), "market-cap test kept off its index");
+  assert.deepEqual([rows[0].ai_rating, rows[0].ai_comment], ["强", "best"]);
+  assert.equal(rows[1].ai_comment, null);
 });

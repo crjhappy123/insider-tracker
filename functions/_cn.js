@@ -95,11 +95,6 @@ export async function queryTickerRollup(db, f) {
   having.push("COALESCE(c.market_cap, MAX(t.market_cap)) >= ?");
   if (f.minValue !== null) having.push("SUM(t.value) >= ?");
 
-  // Best AI pick per company (highest score) drives the score pill + detail row.
-  const bestPick =
-    "(SELECT a2.%COL% FROM cn_ai_scores a2 " +
-    "JOIN cn_transactions t2 ON t2.change_id = a2.change_id " +
-    "WHERE t2.code = t.code ORDER BY a2.score DESC LIMIT 1)";
   let sql =
     "SELECT MAX(t.change_date) AS change_date, " +
     "t.code AS code, MAX(t.company_name) AS company_name, MAX(t.exchange) AS exchange, " +
@@ -107,14 +102,14 @@ export async function queryTickerRollup(db, f) {
     "SUM(t.shares) AS shares, SUM(t.value) AS value, " +
     "CASE WHEN SUM(t.shares) > 0 THEN SUM(t.value) / SUM(t.shares) END AS avg_price, " +
     "COALESCE(c.market_cap, MAX(t.market_cap)) AS eff_mktcap, " +
-    "MAX(a.score) AS ai_score, " +
-    bestPick.replace("%COL%", "rating") + " AS ai_rating, " +
-    bestPick.replace("%COL%", "comment") + " AS ai_comment " +
+    "MAX(a.score) AS ai_score " +
     "FROM cn_transactions t " +
     "LEFT JOIN cn_companies c ON c.code = t.code " +
     "LEFT JOIN cn_ai_scores a ON a.change_id = t.change_id";
   if (where.length) sql += " WHERE " + where.join(" AND ");
-  sql += " GROUP BY t.code HAVING " + having.join(" AND ");
+  // "+t.code" (same value) stops SQLite from walking ix_cn_code over the whole
+  // table to group, so it reads only the window via ix_cn_change_date.
+  sql += " GROUP BY +t.code HAVING " + having.join(" AND ");
   binds.push(mcapFloor); // matches the first HAVING condition
   if (f.minValue !== null) binds.push(f.minValue);
   sql += " ORDER BY MAX(t.change_date) DESC, SUM(t.value) DESC LIMIT ?";
@@ -124,7 +119,30 @@ export async function queryTickerRollup(db, f) {
     .prepare(sql)
     .bind(...binds)
     .all();
-  return results || [];
+  const rows = results || [];
+  await attachBestPicks(db, rows);
+  return rows;
+}
+
+// The rating + comment behind each company's AI pill: its best-scored record in
+// the window, from one pass over the window's scored rows.
+async function attachBestPicks(db, rows) {
+  if (!rows.some((r) => r.ai_score != null)) return;
+  const { results } = await db
+    .prepare(
+      "SELECT t.code, a.rating, a.comment FROM cn_transactions t " +
+        "JOIN cn_ai_scores a ON a.change_id = t.change_id " +
+        `WHERE t.change_date >= ${IN_WINDOW} ORDER BY a.score DESC`
+    )
+    .bind(`-${WINDOW_DAYS - 1} days`)
+    .all();
+  const best = new Map();
+  for (const p of results || []) if (!best.has(p.code)) best.set(p.code, p);
+  for (const r of rows) {
+    const p = best.get(r.code);
+    r.ai_rating = p ? p.rating : null;
+    r.ai_comment = p ? p.comment : null;
+  }
 }
 
 export function leaderboards(db) {
