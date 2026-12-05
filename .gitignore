@@ -9,3 +9,6 @@ data.sql
 cn_*.sql
 dump.sql
 .wrangler/
+
+# Local secrets for `wrangler pages dev` (e.g. OWNER_TOKEN). Never commit.
+.dev.vars

@@ -209,6 +209,7 @@ const LIGHT = `color-scheme:light;
   --ink:#1c1f26; --ink2:#4a4f5a; --muted:#8b909b;
   --border:#e5e7ee; --zebra:rgba(15,23,42,.022);
   --buy:#15803d; --sell:#dc2626; --accent:#2f5bea; --accent-soft:rgba(47,91,234,.09);
+  --own:#b45309; --own-soft:rgba(217,119,6,.12);
   --shadow:0 1px 2px rgba(16,24,40,.05),0 2px 8px rgba(16,24,40,.04);`;
 const DARK = `color-scheme:dark;
   --plane:#0e1014; --surface:#161920; --side:#12151b; --glass:rgba(255,255,255,.035);
@@ -216,6 +217,7 @@ const DARK = `color-scheme:dark;
   --ink:#eceef3; --ink2:#b4b9c4; --muted:#7d8390;
   --border:rgba(255,255,255,.08); --zebra:rgba(255,255,255,.022);
   --buy:#2fbf62; --sell:#ef4444; --accent:#6d95ff; --accent-soft:rgba(109,149,255,.14);
+  --own:#fbbf24; --own-soft:rgba(251,191,36,.14);
   --shadow:none;`;
 
 // The full stylesheet, shared by every page so they read as one site. Market-cap
@@ -499,6 +501,30 @@ html.kd-open{overflow:hidden}
 .kd-x{width:34px;height:34px;padding:0;font-size:1.35rem;line-height:1;color:var(--ink2);background:transparent;border-radius:8px}
 .kd-x:hover{background:var(--hover);filter:none}
 .kd-quote{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+/* ---- The owner's confidence, 1–5 stars (public/ratings.js) ---- */
+/* inline-block: an ancestor's hover underline doesn't reach into it */
+.own-r{display:inline-block;margin-left:.3rem;padding:0 .32rem;border-radius:999px;font-size:.68rem;
+  font-weight:700;line-height:1.35;letter-spacing:0;color:var(--own);background:var(--own-soft);
+  vertical-align:.08em;font-variant-numeric:tabular-nums}
+.kd-own{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;font-size:.85rem}
+.kd-own[hidden]{display:none}
+.own-k{color:var(--muted)}
+.own-stars{color:var(--own);letter-spacing:.08em}
+.own-l{font-weight:600;color:var(--ink2)}
+.own-d,.own-msg{font-size:.75rem;color:var(--muted)}
+.own-pick{display:inline-flex}
+.own-pick button{padding:0 .1rem;font-size:1.35rem;line-height:1;color:var(--muted);background:none;border:0;
+  border-radius:4px;cursor:pointer}
+.own-pick button.on{color:var(--own)}
+.own-pick button:hover{color:var(--own);filter:none}
+.own-clear{padding:.15rem .5rem;font-size:.75rem;color:var(--ink2);background:transparent;
+  border:1px solid var(--border);border-radius:6px;cursor:pointer}
+.own-clear:hover{color:var(--accent);border-color:var(--accent);filter:none}
+.own-mode{position:fixed;left:12px;bottom:12px;z-index:59;display:flex;align-items:center;gap:.6rem;
+  padding:.4rem .5rem .4rem .8rem;font-size:.78rem;color:var(--ink2);background:var(--surface);
+  border:1px solid var(--own);border-radius:999px;box-shadow:var(--shadow)}
+.own-mode button{padding:.15rem .55rem;font-size:.75rem;color:var(--own);background:var(--own-soft);
+  border:0;border-radius:999px;cursor:pointer}
 .kd-last{font-size:1.6rem;font-weight:800}
 .kd-chg{font-weight:700}
 .kd-date{font-size:.78rem;color:var(--muted)}
@@ -618,7 +644,8 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=3" defer></script>
+<script src="/chart.js?v=4" defer></script>
+<script src="/ratings.js?v=1" defer></script>
 </body></html>`;
 }
 

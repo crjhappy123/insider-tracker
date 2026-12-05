@@ -213,3 +213,11 @@ CREATE TABLE IF NOT EXISTS yt_macro_reports (
   model       TEXT,
   created_at  TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- The site owner's own confidence per stock, 1–5 stars, set from the pages while
+-- browsing (functions/_ratings.js, public/ratings.js). Durable: no prune touches it.
+CREATE TABLE IF NOT EXISTS owner_ratings (
+  symbol     TEXT PRIMARY KEY,            -- US ticker or 6-digit A股 code
+  stars      INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+  updated_at TEXT NOT NULL                -- YYYY-MM-DD
+);

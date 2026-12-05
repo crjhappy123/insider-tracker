@@ -119,6 +119,7 @@
       '<button type="button" class="kd-x" data-close aria-label="关闭">×</button></div>' +
       "</header>" +
       '<div class="kd-quote"></div>' +
+      '<div class="kd-own" hidden></div>' + // the owner's star rating (public/ratings.js)
       '<div class="kd-tools"><div class="kd-seg" role="group" aria-label="时间范围">' +
       RANGES.map(function (r) {
         return '<button type="button" data-bars="' + r[1] + '">' + r[0] + "</button>";
@@ -217,6 +218,7 @@
     $(".kd-foot").textContent = "";
     message("加载中…");
     $(".kd").focus();
+    document.dispatchEvent(new CustomEvent("rudychart:open", { detail: { symbol: sym, market: market } }));
 
     Promise.all([
       loadLib(),
@@ -244,6 +246,7 @@
     document.documentElement.classList.remove("kd-open");
     destroyChart();
     current = null;
+    document.dispatchEvent(new CustomEvent("rudychart:close"));
     if (byUser && hashSymbol()) {
       if (pushed) history.back();
       else history.replaceState(null, "", location.pathname + location.search);
