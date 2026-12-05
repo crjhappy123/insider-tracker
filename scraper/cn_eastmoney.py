@@ -6,8 +6,10 @@ Three endpoints, no API key required:
   the A-share analogue of a Form 4. This is the same feed 东方财富's own
   数据中心 page renders, so it is public disclosure data, not scraped HTML.
 * ``quotes(codes)`` — batched 总市值 / 流通市值 / 最新价 per 股票代码.
-* ``daily_closes(code)`` — ~1y of adjusted daily closes, for leaderboard entry
-  and current prices plus the technical indicators fed to the AI.
+* ``daily_bars(code)`` / ``daily_closes(code)`` — ~1.5y of 前复权 daily bars, for
+  the K-line panel, leaderboard entry and current prices, and the technicals fed
+  to the AI. 东方财富 refuses most requests from GitHub's servers, so these fall
+  back to 腾讯 and then Yahoo.
 
 Every function tolerates failure (returns ``None`` / an empty result) so a
 transient outage degrades the page rather than failing the pipeline.
@@ -198,47 +200,21 @@ def _quote_chunk(
 def daily_closes(code: str | None, exchange: str | None = None) -> dict[str, float] | None:
     """Map of ISO date -> 前复权 daily close over ~1.5y, or None if unavailable.
 
-    Adjusted (``fqt=1``) so a dividend/split between entry and today doesn't show
-    up as a fake loss on the leaderboard.
+    Adjusted so a dividend/split between entry and today doesn't show up as a
+    fake loss on the leaderboard. Same sources as ``daily_bars``.
     """
     if not code:
         return None
     if code in _history_cache:
         return _history_cache[code]
-
-    time.sleep(0.3)  # be gentle; the kline host rate-limits bursts with 502s
-    payload = _get_json(
-        _KLINE,
-        {
-            "secid": secid(code, exchange),
-            "klt": "101",  # daily
-            "fqt": "1",  # 前复权
-            # No `beg`: with beg=0 the host ignores lmt and sends the whole listing
-            # history, often thousands of rows, where 400 are needed.
-            "end": "20500101",
-            "lmt": "400",
-            "fields1": "f1,f2,f3",
-            "fields2": "f51,f53",  # date, close
-        },
-    )
-    closes: dict[str, float] | None = None
-    if payload is not None:
-        closes = {}
-        for line in (payload.get("data") or {}).get("klines") or []:
-            parts = line.split(",")
-            if len(parts) >= 2:
-                try:
-                    closes[parts[0]] = round(float(parts[1]), 2)
-                except ValueError:
-                    continue
-        closes = closes or None
-
+    bars = daily_bars(code, exchange)
+    closes = {b[0]: round(b[4], 2) for b in bars} if bars else None
     _history_cache[code] = closes
     return closes
 
 
 def prime_history(code: str, closes: dict[str, float]) -> None:
-    """Use closes fetched elsewhere for ``code`` instead of asking 东方财富 again.
+    """Use closes fetched elsewhere for ``code`` instead of asking again.
 
     The A-share workflow's K-line step has just stored every code's bars; see
     ``scraper.cn_kline.use_stored_closes``.
@@ -247,11 +223,25 @@ def prime_history(code: str, closes: dict[str, float]) -> None:
     _technicals_cache.pop(code, None)
 
 
-def daily_bars(code: str, exchange: str | None = None, limit: int = 400) -> list[list] | None:
-    """The last `limit` 前复权 daily bars as [date, open, high, low, close, volume].
+# 东方财富's kline host refuses most requests from GitHub's servers (88 of 98 codes
+# failed in one run, each after a full round of retries). After this many failures
+# in a row it is skipped for the rest of the process and the backups answer.
+_KLINE_GIVE_UP = 3
+_kline_failures = 0
 
-    Volume is in 手 (lots of 100), as 东方财富 reports it. None if the request fails.
-    """
+_TENCENT = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+_YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+_YAHOO_SUFFIX = {"SH": "SS", "SZ": "SZ", "BJ": "BJ"}
+
+
+def _bar(d, o, h, l, c, v) -> list:
+    return [d, round(o, 3), round(h, 3), round(l, 3), round(c, 3), int(v)]
+
+
+def _eastmoney_bars(code: str, exchange: str | None, limit: int) -> list[list] | None:
+    global _kline_failures
+    if _kline_failures >= _KLINE_GIVE_UP:
+        return None
     time.sleep(0.3)  # be gentle; the kline host rate-limits bursts with 502s
     payload = _get_json(
         _KLINE,
@@ -266,20 +256,78 @@ def daily_bars(code: str, exchange: str | None = None, limit: int = 400) -> list
             "fields1": "f1,f2,f3",
             "fields2": "f51,f52,f53,f54,f55,f56",  # date, open, close, high, low, volume
         },
+        tries=3,
     )
     if payload is None:
+        _kline_failures += 1
         return None
+    _kline_failures = 0
     bars = []
     for line in (payload.get("data") or {}).get("klines") or []:
         parts = line.split(",")
-        if len(parts) < 6:
-            continue
         try:
             d, o, c, h, l, v = parts[0], *map(float, parts[1:6])
         except ValueError:
             continue
-        bars.append([d, round(o, 3), round(h, 3), round(l, 3), round(c, 3), int(v)])
+        bars.append(_bar(d, o, h, l, c, v))
     return bars or None
+
+
+def _tencent_bars(code: str, exchange: str | None, limit: int) -> list[list] | None:
+    """腾讯's 前复权 daily bars: rows of [date, open, close, high, low, volume in 手]."""
+    sym = (exchange or exchange_from_code(code)).lower() + code
+    time.sleep(0.2)
+    payload = _get_json(_TENCENT, {"param": f"{sym},day,,,{limit},qfq"}, tries=2)
+    data = ((payload or {}).get("data") or {}).get(sym)
+    if not isinstance(data, dict):
+        return None
+    bars = []
+    # "qfqday" normally; "day" when the stock has nothing to adjust for.
+    for row in data.get("qfqday") or data.get("day") or []:
+        try:
+            d, o, c, h, l, v = row[0], *map(float, row[1:6])
+        except (ValueError, TypeError):
+            continue
+        bars.append(_bar(d, o, h, l, c, v))
+    return bars[-limit:] or None
+
+
+def _yahoo_bars(code: str, exchange: str | None, limit: int) -> list[list] | None:
+    """Yahoo's daily bars, scaled by its adjusted close: the same 前复权 idea (past
+    prices adjusted, today's kept). Volume converted from shares to 手."""
+    suffix = _YAHOO_SUFFIX[(exchange or exchange_from_code(code)).upper()]
+    time.sleep(0.2)
+    payload = _get_json(_YAHOO.format(symbol=f"{code}.{suffix}"), {"range": "2y", "interval": "1d"}, tries=2)
+    try:
+        res = payload["chart"]["result"][0]
+        q = res["indicators"]["quote"][0]
+        adj = res["indicators"]["adjclose"][0]["adjclose"]
+        offset = res["meta"].get("gmtoffset") or 0
+        stamps = res["timestamp"]
+    except (TypeError, KeyError, IndexError):
+        return None
+    bars = []
+    for i, ts in enumerate(stamps):
+        o, h, l, c, a = q["open"][i], q["high"][i], q["low"][i], q["close"][i], adj[i]
+        if None in (o, h, l, c, a) or not c:
+            continue
+        k = a / c
+        d = time.strftime("%Y-%m-%d", time.gmtime(ts + offset))
+        bars.append(_bar(d, o * k, h * k, l * k, a, (q["volume"][i] or 0) / 100))
+    return bars[-limit:] or None
+
+
+def daily_bars(code: str, exchange: str | None = None, limit: int = 400) -> list[list] | None:
+    """The last `limit` 前复权 daily bars as [date, open, high, low, close, volume].
+
+    From 东方财富, else 腾讯, else Yahoo. Volume is in 手 (lots of 100), as the
+    Chinese sources report it. None if every source fails.
+    """
+    for source in (_eastmoney_bars, _tencent_bars, _yahoo_bars):
+        bars = source(code, exchange, limit)
+        if bars:
+            return bars
+    return None
 
 
 def close_on(code: str | None, day: str, exchange: str | None = None) -> float | None:

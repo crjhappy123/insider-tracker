@@ -75,3 +75,27 @@ def test_fresh_stored_bars_feed_the_technicals_without_a_request(kline_db, monke
     tech = cn_eastmoney.get_technicals("600519", "SH")
     assert tech["last"] == round(10 + 59 * 0.123, 2)
     assert "002738" not in cn_eastmoney._history_cache  # stale: left to fetch live
+
+
+def test_bars_fall_back_to_tencent_and_stop_asking_a_dead_eastmoney(monkeypatch):
+    """东方财富 refuses GitHub's servers: after a few failures in a row it is skipped
+    and 腾讯's 前复权 bars (same row order, 手 volume) are used."""
+    from scraper import cn_eastmoney
+
+    asked = []
+
+    def fake_get_json(url, params, tries=5):
+        asked.append(url)
+        if "eastmoney" in url:
+            return None
+        rows = [["2026-12-03", "16.46", "16.44", "16.72", "16.36", "530330.000"],
+                ["2026-12-04", "16.49", "15.90", "16.49", "15.80", "601346.000", {"fh": "x"}]]
+        return {"code": 0, "data": {params["param"].split(",")[0]: {"qfqday": rows}}}
+
+    monkeypatch.setattr(cn_eastmoney, "_get_json", fake_get_json)
+    monkeypatch.setattr(cn_eastmoney, "_kline_failures", 0)
+    monkeypatch.setattr(cn_eastmoney.time, "sleep", lambda s: None)
+    for code in ("600188", "000766", "601058", "603202"):
+        bars = cn_eastmoney.daily_bars(code)
+        assert bars[-1] == ["2026-12-04", 16.49, 16.49, 15.8, 15.9, 601346]
+    assert sum("eastmoney" in u for u in asked) == cn_eastmoney._KLINE_GIVE_UP

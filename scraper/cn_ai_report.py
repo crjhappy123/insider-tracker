@@ -283,12 +283,13 @@ def generate(day: date, lookback: int = LOOKBACK_DAYS) -> int:
             f" and {skipped['excluded_board']} on unfollowed boards;"
             f" deferred {skipped['over_cap']} over the {MAX_PICKS}-pick cap."
         )
-    if skipped["rescored"]:
-        print(f"re-scoring {skipped['rescored']} record(s) first scored without technicals.")
     if not items:
         print(f"{day}: no unscored A-share 增持 to score in the last {lookback} day(s).")
         return 0
-    print(f"{day}: scoring {len(items)} unscored record(s) from the last {lookback} day(s)…")
+    print(
+        f"{day}: scoring {len(items) - skipped['rescored']} unscored record(s) and re-scoring"
+        f" {skipped['rescored']} first scored without technicals, from the last {lookback} day(s)…"
+    )
 
     try:
         result, used_model = _call_gemini(items)
