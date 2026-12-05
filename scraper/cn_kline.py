@@ -14,14 +14,19 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, union
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
 from app.models import CnKline, CnLeaderboard, CnTransaction
-from scraper.cn_eastmoney import daily_bars
+from scraper.cn_eastmoney import daily_bars, prime_history
+
+# Bars refreshed this recently count as this run's. The AI step runs minutes after
+# the refresh in the same job; the workflow runs twice a day, so older bars are a
+# previous run's and the code is better fetched live.
+FRESH_FOR = timedelta(hours=6)
 
 
 def codes_to_refresh() -> list[tuple[str, str | None]]:
@@ -59,6 +64,31 @@ def refresh() -> tuple[int, int]:
             session.commit()
         stored += 1
     return stored, failed
+
+
+def use_stored_closes(fresh_for: timedelta = FRESH_FOR) -> int:
+    """Hand freshly stored bars to cn_eastmoney as each code's close history.
+
+    The AI step reads its technicals from these instead of asking 东方财富 for every
+    code again right after the refresh's burst of requests. In CI those second
+    requests mostly failed, and the comments came back with 技术面 "数据缺失".
+    Codes with older or no bars are left alone, so they still fetch live.
+    Returns how many codes were seeded.
+    """
+    cutoff = datetime.now(timezone.utc) - fresh_for
+    seeded = 0
+    with SessionLocal() as session:
+        for row in session.scalars(select(CnKline)):
+            try:
+                if datetime.fromisoformat(row.updated_at) < cutoff:
+                    continue
+                closes = {b[0]: round(float(b[4]), 2) for b in json.loads(row.bars)}
+            except (TypeError, ValueError, IndexError):
+                continue  # unparseable timestamp or bars: let the code fetch live
+            if closes:
+                prime_history(row.code, closes)
+                seeded += 1
+    return seeded
 
 
 def main(argv: list[str]) -> None:

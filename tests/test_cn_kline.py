@@ -53,3 +53,25 @@ def test_a_failed_fetch_keeps_the_previous_bars(kline_db, monkeypatch):
         assert s.get(CnKline, "600519").bars == "[[\"old\"]]"
     with pytest.raises(SystemExit):
         cn_kline.main([])
+
+
+def test_fresh_stored_bars_feed_the_technicals_without_a_request(kline_db, monkeypatch):
+    """The AI step reuses the bars the refresh just stored; stale rows fetch live."""
+    from datetime import datetime, timedelta, timezone
+
+    from scraper import cn_eastmoney
+
+    monkeypatch.setattr(cn_eastmoney, "_history_cache", {})
+    monkeypatch.setattr(cn_eastmoney, "_technicals_cache", {})
+    now = datetime.now(timezone.utc)
+    bars = [[f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", 1, 1, 1, 10 + i * 0.123, 1] for i in range(60)]
+    with SessionLocal() as s:
+        s.add(CnKline(code="600519", bars=json.dumps(bars), updated_at=now.isoformat()))
+        s.add(CnKline(code="002738", bars=json.dumps(bars), updated_at=(now - timedelta(days=1)).isoformat()))
+        s.commit()
+
+    assert cn_kline.use_stored_closes() == 1
+    monkeypatch.setattr(cn_eastmoney, "_get_json", lambda *a, **k: pytest.fail("no request expected"))
+    tech = cn_eastmoney.get_technicals("600519", "SH")
+    assert tech["last"] == round(10 + 59 * 0.123, 2)
+    assert "002738" not in cn_eastmoney._history_cache  # stale: left to fetch live

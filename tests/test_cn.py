@@ -273,3 +273,23 @@ def test_pending_buys_prefers_cn_companies_cap_over_the_stored_snapshot(scoring_
         s.commit()
     items, _ = cn_ai_report._pending_buys(date(2026, 9, 8), lookback=7)
     assert [i["id"] for i in items] == ["1"]
+
+
+_NO_TECH = "【基本面】\n• 稳健\n\n【技术面】\n• 数据缺失。\n\n【总结】\n• 观望"
+
+
+def test_pending_buys_rescores_records_that_missed_their_technicals(scoring_db, monkeypatch):
+    """A record scored while the price history was unreachable gets a second pass
+    once technicals are available, after the unscored records."""
+    with SessionLocal() as s:
+        s.add_all([_buy(1, date(2026, 9, 8)), _buy(2, date(2026, 9, 7)), _buy(3, date(2026, 9, 7))])
+        s.add(CnAiScore(change_id="2", score=60, rating="中等", comment=_NO_TECH))
+        s.add(CnAiScore(change_id="3", score=60, rating="中等", comment="【技术面】\n• 站上均线\n\n【资金面】\n• 金额数据缺失"))
+        s.commit()
+    assert [i["id"] for i in cn_ai_report._pending_buys(date(2026, 9, 8), lookback=7)[0]] == ["1"]
+
+    monkeypatch.setattr(cn_ai_report, "get_technicals", lambda code, exchange=None: {"last": 7.7})
+    items, skipped = cn_ai_report._pending_buys(date(2026, 9, 8), lookback=7)
+    assert [i["id"] for i in items] == ["1", "2"]
+    assert items[1]["technicals"] == {"last": 7.7}
+    assert skipped["rescored"] == 1

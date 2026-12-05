@@ -18,19 +18,21 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from datetime import date, datetime, timedelta
 
 import requests
 from dateutil import parser as dateparser
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
 from app.models import CnAiScore, CnCompany, CnDailyReport, CnTransaction
 from scraper.cn_eastmoney import get_technicals
 from scraper.cn_ingest import is_excluded_code
+from scraper.cn_kline import use_stored_closes
 from scraper.prune import cutoff_date
 
 API_KEY = os.environ.get("GEMINI_API_KEY")
@@ -124,6 +126,14 @@ def _format_comment(p: dict) -> str:
     return "\n\n".join(blocks)
 
 
+# A comment whose 技术面 section is only the model's "数据缺失" placeholder.
+_NO_TECHNICALS = re.compile(r"【技术面】\s*(?:•\s*)?(?:技术)?数据缺失")
+
+
+def _lacks_technicals(comment: str | None) -> bool:
+    return bool(comment and _NO_TECHNICALS.search(comment))
+
+
 def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict], dict]:
     """Still-unscored 增持 records in the `lookback`-day window ending on `day`.
 
@@ -132,27 +142,30 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict],
     otherwise: 东方财富 keeps adding late disclosures to a past 变动日期, and a
     company whose 总市值 quote failed during that day's run only becomes eligible
     once ``refresh_caps`` heals it. Returns (items, skip counts for logging).
+
+    Spare room under MAX_PICKS goes to records scored without technicals (the
+    price history couldn't be fetched then) whose technicals are available now.
     """
     # Never score below the prune cutoff: `day` is the freshest 变动日期, which can
     # be a day behind today, so a plain lookback would reach records the prune step
     # deletes minutes later in the same run.
     start = max(day - timedelta(days=max(lookback, 1) - 1), cutoff_date())
     eff_mktcap = func.coalesce(CnCompany.market_cap, CnTransaction.market_cap)
-    unscored = ~(
-        select(CnAiScore.change_id)
-        .where(CnAiScore.change_id == CnTransaction.change_id)
-        .exists()
-    )
     stmt = (
-        select(CnTransaction, eff_mktcap)
+        select(CnTransaction, eff_mktcap, CnAiScore.comment)
         .outerjoin(CnCompany, CnCompany.code == CnTransaction.code)
+        .outerjoin(CnAiScore, CnAiScore.change_id == CnTransaction.change_id)
         .where(CnTransaction.change_date.between(start, day))
-        .where(unscored)
+        .where(or_(CnAiScore.change_id.is_(None), CnAiScore.comment.like("%数据缺失%")))
     )
 
-    eligible, skipped = [], {"unknown_cap": 0, "below_floor": 0, "excluded_board": 0}
+    eligible, retry = [], []
+    skipped = {"unknown_cap": 0, "below_floor": 0, "excluded_board": 0}
     with SessionLocal() as session:
-        for t, mktcap in session.execute(stmt):
+        for t, mktcap, comment in session.execute(stmt):
+            rescore = comment is not None
+            if rescore and not _lacks_technicals(comment):
+                continue  # "数据缺失" elsewhere in the comment, technicals were there
             if is_excluded_code(t.code):
                 # 创业板/科创板 left over from before the exclusion; prune drops them
                 # later in the same pipeline run, so don't pay to score them.
@@ -166,7 +179,7 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict],
             if mktcap < MIN_SCORE_MKTCAP:
                 skipped["below_floor"] += 1
                 continue
-            eligible.append(
+            (retry if rescore else eligible).append(
                 {
                     "id": t.change_id,
                     "code": t.code,
@@ -190,6 +203,17 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict],
     for i in items:
         i["change_date"] = str(i["change_date"])
         i["technicals"] = get_technicals(i["code"], i["exchange"])
+    retry.sort(key=lambda i: (str(i["change_date"]), i["buy_value"] or 0), reverse=True)
+    skipped["rescored"] = 0
+    for i in retry:
+        if len(items) >= MAX_PICKS:
+            break
+        tech = get_technicals(i["code"], i["exchange"])
+        if tech:
+            i["change_date"] = str(i["change_date"])
+            i["technicals"] = tech
+            items.append(i)
+            skipped["rescored"] += 1
     return items, skipped
 
 
@@ -244,6 +268,9 @@ def generate(day: date, lookback: int = LOOKBACK_DAYS) -> int:
         return 0
 
     init_db()
+    # Technicals from the bars the K-line step stored minutes ago, not a second
+    # request per code (see cn_kline.use_stored_closes).
+    print(f"using stored K-line bars for {use_stored_closes()} code(s)")
     items, skipped = _pending_buys(day, lookback)
     if skipped["unknown_cap"]:
         print(
@@ -256,6 +283,8 @@ def generate(day: date, lookback: int = LOOKBACK_DAYS) -> int:
             f" and {skipped['excluded_board']} on unfollowed boards;"
             f" deferred {skipped['over_cap']} over the {MAX_PICKS}-pick cap."
         )
+    if skipped["rescored"]:
+        print(f"re-scoring {skipped['rescored']} record(s) first scored without technicals.")
     if not items:
         print(f"{day}: no unscored A-share 增持 to score in the last {lookback} day(s).")
         return 0

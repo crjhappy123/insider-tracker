@@ -213,7 +213,8 @@ def daily_closes(code: str | None, exchange: str | None = None) -> dict[str, flo
             "secid": secid(code, exchange),
             "klt": "101",  # daily
             "fqt": "1",  # 前复权
-            "beg": "0",
+            # No `beg`: with beg=0 the host ignores lmt and sends the whole listing
+            # history, often thousands of rows, where 400 are needed.
             "end": "20500101",
             "lmt": "400",
             "fields1": "f1,f2,f3",
@@ -234,6 +235,16 @@ def daily_closes(code: str | None, exchange: str | None = None) -> dict[str, flo
 
     _history_cache[code] = closes
     return closes
+
+
+def prime_history(code: str, closes: dict[str, float]) -> None:
+    """Use closes fetched elsewhere for ``code`` instead of asking 东方财富 again.
+
+    The A-share workflow's K-line step has just stored every code's bars; see
+    ``scraper.cn_kline.use_stored_closes``.
+    """
+    _history_cache[code] = closes
+    _technicals_cache.pop(code, None)
 
 
 def daily_bars(code: str, exchange: str | None = None, limit: int = 400) -> list[list] | None:
