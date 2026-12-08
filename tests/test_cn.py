@@ -293,3 +293,23 @@ def test_pending_buys_rescores_records_that_missed_their_technicals(scoring_db, 
     assert [i["id"] for i in items] == ["1", "2"]
     assert items[1]["technicals"] == {"last": 7.7}
     assert skipped["rescored"] == 1
+
+
+def test_rescores_reach_past_the_window_but_new_scores_do_not(scoring_db, monkeypatch):
+    """A "数据缺失" stays on the page as long as the record is kept, so its second
+    pass reaches back to the prune cutoff; never-scored records stay windowed."""
+    monkeypatch.setattr(cn_ai_report, "cutoff_date", lambda: date(2026, 8, 1))
+    monkeypatch.setattr(cn_ai_report, "get_technicals", lambda code, exchange=None: {"last": 7.7})
+    with SessionLocal() as s:
+        s.add_all([
+            _buy(1, date(2026, 9, 8)),
+            _buy(2, date(2026, 8, 20)),  # old, scored without technicals → retried
+            _buy(3, date(2026, 8, 20)),  # old, never scored → left alone
+            _buy(4, date(2026, 7, 20)),  # below the prune cutoff → left alone
+        ])
+        s.add(CnAiScore(change_id="2", score=60, rating="中等", comment=_NO_TECH))
+        s.add(CnAiScore(change_id="4", score=60, rating="中等", comment=_NO_TECH))
+        s.commit()
+    items, skipped = cn_ai_report._pending_buys(date(2026, 9, 8), lookback=7)
+    assert [i["id"] for i in items] == ["1", "2"]
+    assert skipped["rescored"] == 1

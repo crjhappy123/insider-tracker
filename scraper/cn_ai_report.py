@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 from dateutil import parser as dateparser
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
@@ -145,18 +145,27 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict],
 
     Spare room under MAX_PICKS goes to records scored without technicals (the
     price history couldn't be fetched then) whose technicals are available now.
+    Those reach back to the prune cutoff, not just the window: the page shows a
+    record for as long as it is kept, so a "数据缺失" outside the window would
+    otherwise stay on it until the record ages out.
     """
     # Never score below the prune cutoff: `day` is the freshest 变动日期, which can
     # be a day behind today, so a plain lookback would reach records the prune step
     # deletes minutes later in the same run.
-    start = max(day - timedelta(days=max(lookback, 1) - 1), cutoff_date())
+    oldest = cutoff_date()
+    start = max(day - timedelta(days=max(lookback, 1) - 1), oldest)
     eff_mktcap = func.coalesce(CnCompany.market_cap, CnTransaction.market_cap)
     stmt = (
         select(CnTransaction, eff_mktcap, CnAiScore.comment)
         .outerjoin(CnCompany, CnCompany.code == CnTransaction.code)
         .outerjoin(CnAiScore, CnAiScore.change_id == CnTransaction.change_id)
-        .where(CnTransaction.change_date.between(start, day))
-        .where(or_(CnAiScore.change_id.is_(None), CnAiScore.comment.like("%数据缺失%")))
+        .where(CnTransaction.change_date.between(oldest, day))
+        .where(
+            or_(
+                and_(CnAiScore.change_id.is_(None), CnTransaction.change_date >= start),
+                CnAiScore.comment.like("%数据缺失%"),
+            )
+        )
     )
 
     eligible, retry = [], []
@@ -288,7 +297,8 @@ def generate(day: date, lookback: int = LOOKBACK_DAYS) -> int:
         return 0
     print(
         f"{day}: scoring {len(items) - skipped['rescored']} unscored record(s) and re-scoring"
-        f" {skipped['rescored']} first scored without technicals, from the last {lookback} day(s)…"
+        f" {skipped['rescored']} first scored without technicals (new ones from the last"
+        f" {lookback} day(s), re-scores from any record still kept)…"
     )
 
     try:
