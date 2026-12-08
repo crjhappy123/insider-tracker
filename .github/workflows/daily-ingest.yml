@@ -8,8 +8,10 @@ on:
     #               the day that just closed, same evening for US users.
     #   13:00 UTC — before the US open (~08:00 ET): refresh + self-heal any
     #               filings that landed late overnight.
-    - cron: "0 3 * * *"
-    - cron: "0 13 * * *"
+    # Odd minutes, not :00/:30: GitHub starts scheduled runs late when it's busy
+    # (6–12 hours late through Nov–Dec 2026), worst at the top of the hour.
+    - cron: "7 3 * * *"
+    - cron: "7 13 * * *"
   workflow_dispatch: # allow manual runs
     inputs:
       date:
@@ -37,7 +39,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           for t in transactions ai_scores companies; do
-            npx --yes wrangler@3 d1 export insider --remote --no-schema --table=$t --output=us_$t.sql
+            bash .github/scripts/d1.sh export insider --remote --no-schema --table=$t --output=us_$t.sql
           done
           python -m scraper.load_dump schema.sql us_transactions.sql us_ai_scores.sql us_companies.sql
 
@@ -72,7 +74,7 @@ jobs:
         run: |
           # Only the days just ingested: everything older came from D1 to begin with.
           python -m scraper.export_d1 --since "$START" > data.sql
-          [ -s data.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=data.sql || echo "no transactions to push"
+          [ -s data.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=data.sql || echo "no transactions to push"
 
       - name: Generate AI report + scores
         env:
@@ -91,8 +93,8 @@ jobs:
           # If GEMINI_API_KEY is unset the tables are empty; skip the empty files.
           python -m scraper.export_d1 --table daily_reports > reports.sql
           python -m scraper.export_d1 --table ai_scores --since "$START" > scores.sql
-          [ -s reports.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=reports.sql || echo "no report to push"
-          [ -s scores.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=scores.sql || echo "no scores to push"
+          [ -s reports.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=reports.sql || echo "no report to push"
+          [ -s scores.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=scores.sql || echo "no scores to push"
 
       # Keep only the rolling retention window (default 90 days) in D1. The pages
       # show the latest 7 days; the K-line panel uses the rest.
@@ -104,4 +106,4 @@ jobs:
         run: |
           python -m scraper.prune --print-sql > prune.sql
           cat prune.sql
-          npx --yes wrangler@3 d1 execute insider --remote --file=prune.sql
+          bash .github/scripts/d1.sh execute insider --remote --file=prune.sql

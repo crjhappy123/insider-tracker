@@ -5,10 +5,12 @@ on:
     # Twice daily (UTC). A-share insiders must disclose within 2 trading days, so
     # records for a 变动日期 keep arriving for days afterwards — every run
     # re-ingests a 5-day window to pick up late disclosures.
-    #   09:30 UTC — 17:30 北京时间, after the 15:00 close + evening disclosures.
-    #   01:00 UTC — 09:00 北京时间, before the open: self-heal overnight arrivals.
-    - cron: "30 9 * * *"
-    - cron: "0 1 * * *"
+    #   09:37 UTC — 17:37 北京时间, after the 15:00 close + evening disclosures.
+    #   01:07 UTC — 09:07 北京时间, before the open: self-heal overnight arrivals.
+    # Odd minutes, not :00/:30: GitHub starts scheduled runs late when it's busy
+    # (6–12 hours late through Nov–Dec 2026), worst at the top of the hour.
+    - cron: "37 9 * * *"
+    - cron: "7 1 * * *"
   workflow_dispatch: # allow manual runs
     inputs:
       date:
@@ -33,7 +35,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@3 d1 execute insider --remote --file=schema.sql
+        run: bash .github/scripts/d1.sh execute insider --remote --file=schema.sql
 
       # Start from the rows already in D1 so the local dedupe/upserts see the
       # existing state (and so a re-ingest doesn't resurrect pruned rows).
@@ -42,7 +44,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@3 d1 export insider --remote --no-schema --output=dump.sql
+          bash .github/scripts/d1.sh export insider --remote --no-schema --output=dump.sql
           python -m scraper.load_dump schema.sql dump.sql
 
       - name: Ingest 董监高增持 into local SQLite
@@ -71,8 +73,8 @@ jobs:
         run: |
           python -m scraper.export_d1 --table cn_transactions > cn_data.sql
           python -m scraper.export_d1 --table cn_companies > cn_companies.sql
-          [ -s cn_data.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_data.sql || echo "no A-share rows to push"
-          [ -s cn_companies.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_companies.sql || echo "no companies to push"
+          [ -s cn_data.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=cn_data.sql || echo "no A-share rows to push"
+          [ -s cn_companies.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=cn_companies.sql || echo "no companies to push"
 
       # 前复权 daily bars for the K-line panel: /api/chart runs on Cloudflare, which
       # 东方财富 doesn't answer, so they're fetched here and stored in D1.
@@ -83,7 +85,7 @@ jobs:
         run: |
           python -m scraper.cn_kline
           python -m scraper.export_d1 --table cn_kline > cn_kline.sql
-          [ -s cn_kline.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_kline.sql || echo "no bars to push"
+          [ -s cn_kline.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=cn_kline.sql || echo "no bars to push"
 
       - name: Generate AI report + scores
         env:
@@ -101,8 +103,8 @@ jobs:
           # If GEMINI_API_KEY is unset the tables are empty; skip the empty files.
           python -m scraper.export_d1 --table cn_daily_reports > cn_reports.sql
           python -m scraper.export_d1 --table cn_ai_scores > cn_scores.sql
-          [ -s cn_reports.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_reports.sql || echo "no report to push"
-          [ -s cn_scores.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=cn_scores.sql || echo "no scores to push"
+          [ -s cn_reports.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=cn_reports.sql || echo "no report to push"
+          [ -s cn_scores.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=cn_scores.sql || echo "no scores to push"
 
       # Keep only the rolling retention window (default 90 days) in D1, and drop bars
       # for codes nothing links to any more. `--market cn` so the US tables are
@@ -115,4 +117,4 @@ jobs:
         run: |
           python -m scraper.prune --market cn --print-sql > cn_prune.sql
           cat cn_prune.sql
-          npx --yes wrangler@3 d1 execute insider --remote --file=cn_prune.sql
+          bash .github/scripts/d1.sh execute insider --remote --file=cn_prune.sql

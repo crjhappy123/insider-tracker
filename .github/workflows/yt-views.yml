@@ -5,8 +5,10 @@ on:
     # Twice daily (UTC) so a video is rarely more than half a day behind.
     #   13:00 UTC — US morning, picks up overnight uploads before the open.
     #   01:00 UTC — after US close, picks up the day's market recaps.
-    - cron: "0 13 * * *"
-    - cron: "0 1 * * *"
+    # Odd minutes, not :00/:30: GitHub starts scheduled runs late when it's busy
+    # (6–12 hours late through Nov–Dec 2026), worst at the top of the hour.
+    - cron: "23 13 * * *"
+    - cron: "23 1 * * *"
   workflow_dispatch: # allow manual runs
 
 concurrency:
@@ -30,14 +32,14 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Ensure D1 schema
-        run: npx --yes wrangler@3 d1 execute insider --remote --file=schema.sql
+        run: bash .github/scripts/d1.sh execute insider --remote --file=schema.sql
 
       # Start from D1 so videos already analyzed (and reports already written)
       # aren't paid for twice.
       - name: Pull current videos and macro reports from D1
         run: |
-          npx --yes wrangler@3 d1 export insider --remote --no-schema --table=yt_videos --output=dump.sql
-          npx --yes wrangler@3 d1 export insider --remote --no-schema --table=yt_macro_reports --output=macro_dump.sql || : > macro_dump.sql
+          bash .github/scripts/d1.sh export insider --remote --no-schema --table=yt_videos --output=dump.sql
+          bash .github/scripts/d1.sh export insider --remote --no-schema --table=yt_macro_reports --output=macro_dump.sql || : > macro_dump.sql
           python -m scraper.load_dump schema.sql dump.sql macro_dump.sql
 
       - name: Fetch and analyze new videos
@@ -53,7 +55,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python -m scraper.export_d1 --table yt_videos > yt_videos.sql
-          [ -s yt_videos.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=yt_videos.sql || echo "no videos to push"
+          [ -s yt_videos.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=yt_videos.sql || echo "no videos to push"
 
       # One text-only Gemini call per recent day whose report is missing or was
       # built from fewer videos than are analyzed now.
@@ -68,7 +70,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python -m scraper.export_d1 --table yt_macro_reports > yt_macro_reports.sql
-          [ -s yt_macro_reports.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=yt_macro_reports.sql || echo "no reports to push"
+          [ -s yt_macro_reports.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=yt_macro_reports.sql || echo "no reports to push"
 
       - name: Prune videos older than 30 days
-        run: npx --yes wrangler@3 d1 execute insider --remote --command "DELETE FROM yt_videos WHERE publish_date < date('now', '-30 days')"
+        run: bash .github/scripts/d1.sh execute insider --remote --command "DELETE FROM yt_videos WHERE publish_date < date('now', '-30 days')"

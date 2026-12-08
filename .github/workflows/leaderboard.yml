@@ -2,10 +2,12 @@ name: AI leaderboard refresh → D1
 
 on:
   schedule:
-    # Shortly after each daily ingest (03:00 / 13:00 UTC), so the boards pick up
+    # Shortly after each daily ingest (03:07 / 13:07 UTC), so the boards pick up
     # the freshest AI scores and refresh every tracked ticker's current price.
-    - cron: "30 3 * * *"
-    - cron: "30 13 * * *"
+    # Odd minutes, not :00/:30: GitHub starts scheduled runs late when it's busy
+    # (6–12 hours late through Nov–Dec 2026), worst at the top of the hour.
+    - cron: "43 3 * * *"
+    - cron: "43 13 * * *"
   workflow_dispatch:
 
 jobs:
@@ -24,7 +26,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@3 d1 execute insider --remote --file=schema.sql
+        run: bash .github/scripts/d1.sh execute insider --remote --file=schema.sql
 
       # Reconstruct a local DB from D1 (current transactions + ai_scores + the
       # existing leaderboard rows) so maintenance preserves first-added dates.
@@ -33,7 +35,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@3 d1 export insider --remote --no-schema --output=dump.sql
+          bash .github/scripts/d1.sh export insider --remote --no-schema --output=dump.sql
           python -m scraper.load_dump schema.sql dump.sql
 
       # Upsert current picks (stamping entry price for new ones) and refresh
@@ -47,4 +49,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           python -m scraper.export_d1 --table leaderboard > leaderboard.sql
-          [ -s leaderboard.sql ] && npx --yes wrangler@3 d1 execute insider --remote --file=leaderboard.sql || echo "no leaderboard rows to push"
+          [ -s leaderboard.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=leaderboard.sql || echo "no leaderboard rows to push"
