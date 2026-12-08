@@ -27,6 +27,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import SessionLocal, init_db
 from app.models import CnAiScore, CnLeaderboard, CnTransaction
+from scraper.cn_ai_report import lacks_technicals
 from scraper.cn_eastmoney import close_on, latest_close
 
 
@@ -117,8 +118,15 @@ def maintain() -> dict:
                 ex.company_name = p["company_name"] or ex.company_name
                 ex.last_seen_date = max(ex.last_seen_date or "", p["last"])
                 ex.total_value = max(ex.total_value or 0, p["value"])
+                # A best score given without technicals is superseded by a re-score
+                # that had them, even a lower one: it judged less of the picture.
+                blind = (
+                    lacks_technicals(ex.best_comment)
+                    and bool(p["best_comment"])
+                    and not lacks_technicals(p["best_comment"])
+                )
                 if p["best_score"] is not None and (
-                    ex.best_score is None or p["best_score"] > ex.best_score
+                    ex.best_score is None or p["best_score"] > ex.best_score or blind
                 ):
                     ex.best_score = p["best_score"]
                     ex.best_rating = p["best_rating"]

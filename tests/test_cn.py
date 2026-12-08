@@ -313,3 +313,32 @@ def test_rescores_reach_past_the_window_but_new_scores_do_not(scoring_db, monkey
     items, skipped = cn_ai_report._pending_buys(date(2026, 9, 8), lookback=7)
     assert [i["id"] for i in items] == ["1", "2"]
     assert skipped["rescored"] == 1
+
+
+def test_leaderboard_takes_a_rescore_that_had_technicals_even_if_lower(scoring_db, monkeypatch):
+    """The board copies a code's best comment; a blind "数据缺失" best must give way
+    to the re-score with technicals, while a sighted best only moves up."""
+    from app.models import CnLeaderboard
+    from scraper import cn_leaderboard
+
+    monkeypatch.setattr(cn_leaderboard, "close_on", lambda *a, **k: 7.0)
+    monkeypatch.setattr(cn_leaderboard, "latest_close", lambda *a, **k: 7.5)
+    seen = "【技术面】\n• 站上20日均线\n\n【总结】\n• 关注"
+    with SessionLocal() as s:
+        s.query(CnLeaderboard).delete()
+        s.add_all([_buy(1, date(2026, 9, 8), code="600826"), _buy(2, date(2026, 9, 8), code="600827")])
+        s.add(CnAiScore(change_id="1", score=70, rating="中等", comment=seen))
+        s.add(CnAiScore(change_id="2", score=70, rating="中等", comment=seen))
+        s.add_all([
+            CnLeaderboard(ticker="600826", first_added_date="2026-09-08", best_score=85,
+                          best_rating="强", best_comment=_NO_TECH),
+            CnLeaderboard(ticker="600827", first_added_date="2026-09-08", best_score=85,
+                          best_rating="强", best_comment="【技术面】\n• 放量突破"),
+        ])
+        s.commit()
+    cn_leaderboard.maintain()
+    with SessionLocal() as s:
+        blind = s.get(CnLeaderboard, "600826")
+        sighted = s.get(CnLeaderboard, "600827")
+        assert (blind.best_score, blind.best_comment) == (70, seen)
+        assert (sighted.best_score, sighted.best_comment) == (85, "【技术面】\n• 放量突破")

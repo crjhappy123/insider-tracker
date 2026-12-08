@@ -130,7 +130,7 @@ def _format_comment(p: dict) -> str:
 _NO_TECHNICALS = re.compile(r"【技术面】\s*(?:•\s*)?(?:技术)?数据缺失")
 
 
-def _lacks_technicals(comment: str | None) -> bool:
+def lacks_technicals(comment: str | None) -> bool:
     return bool(comment and _NO_TECHNICALS.search(comment))
 
 
@@ -173,7 +173,7 @@ def _pending_buys(day: date, lookback: int = LOOKBACK_DAYS) -> tuple[list[dict],
     with SessionLocal() as session:
         for t, mktcap, comment in session.execute(stmt):
             rescore = comment is not None
-            if rescore and not _lacks_technicals(comment):
+            if rescore and not lacks_technicals(comment):
                 continue  # "数据缺失" elsewhere in the comment, technicals were there
             if is_excluded_code(t.code):
                 # 创业板/科创板 left over from before the exclusion; prune drops them
