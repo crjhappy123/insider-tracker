@@ -2,7 +2,7 @@
 //      visitor ({ratings: {SYMBOL: {stars, updated_at}}}). Edge-cached 5 minutes:
 //      every page view asks for it, and the table is tiny, so D1 sees one read of a
 //      few rows per region every 5 minutes at most.
-// POST /api/ratings — set or clear one (owner only; see _ratings.js).
+// POST /api/ratings — set or clear one (see _ratings.js).
 import { handleWrite, loadRatings, RATINGS_PATH } from "../_ratings.js";
 import { cacheKey, serveCached } from "../_shared.js";
 

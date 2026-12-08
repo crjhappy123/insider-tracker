@@ -1,12 +1,12 @@
 // The site owner's own confidence in a stock, 1–5 stars, set from the pages while
 // browsing (public/ratings.js) and shown to every visitor beside the ticker.
-// Anyone can read; writing needs OWNER_TOKEN, a Cloudflare Pages secret only the
-// owner knows. One rating per symbol, so it shows wherever the stock appears.
+// One rating per symbol, so it shows wherever the stock appears.
+// Writes need no password: the owner chose that (2026-12-05). The star editor only
+// appears in owner mode (#owner), so visitors see the ratings read-only.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
 import { parseSymbol } from "./_chart.js";
 
 export const RATINGS_PATH = "/api/ratings";
-const MIN_TOKEN = 20; // refuse a guessable secret rather than accept it
 
 // Same table as schema.sql. Writes create it, so the feature works before the next
 // workflow run applies the schema.
@@ -32,35 +32,14 @@ export async function loadRatings(db) {
   }
 }
 
-// Constant-time comparison, so response timing doesn't leak how much matched.
-export function tokenMatches(given, expected) {
-  if (typeof given !== "string" || typeof expected !== "string" || !expected) return false;
-  const a = new TextEncoder().encode(given);
-  const b = new TextEncoder().encode(expected);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
-  return diff === 0;
-}
-
-// POST {symbol, stars} sets a rating (stars null clears it); {action: "verify"}
-// only checks the token, for signing in. Bearer token in the Authorization header.
+// POST {symbol, stars} sets a rating; stars null clears it.
 export async function handleWrite(request, env, now = new Date()) {
-  const expected = (env && env.OWNER_TOKEN) || "";
-  if (expected.length < MIN_TOKEN) {
-    return json({ error: `评分功能未开启：请在 Cloudflare 设置 OWNER_TOKEN（至少 ${MIN_TOKEN} 位）` }, 503);
-  }
-  const auth = request.headers.get("authorization") || "";
-  if (!tokenMatches(auth.startsWith("Bearer ") ? auth.slice(7) : "", expected)) {
-    return json({ error: "口令不对" }, 401);
-  }
   let body;
   try {
     body = await request.json();
   } catch {
     return json({ error: "请求格式不对" }, 400);
   }
-  if (body && body.action === "verify") return json({ ok: true });
-
   const sym = parseSymbol(body && body.symbol);
   if (!sym) return json({ error: "代码须为美股代码或 6 位 A股代码" }, 400);
   const stars = body.stars == null ? null : Number(body.stars);

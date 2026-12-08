@@ -35,18 +35,15 @@ The site owner can give any stock 1–5 stars while browsing; every visitor then
 a small ★N badge beside that ticker wherever it appears, and a 站长信心 line in its
 K-line panel. One rating per symbol (US ticker or 6-digit A股 code).
 
-- **Turn it on:** in Cloudflare → Workers & Pages → insider-tracker → Settings →
-  Variables and Secrets, add a **Secret** named `OWNER_TOKEN` (at least 20
-  characters) for Production, then redeploy (re-run the deploy workflow). Until it
-  is set, ratings can be read but not written.
-- **Rate:** open any page with `#owner` (e.g. `https://www.rudystock.com/#owner`),
-  enter the token once (kept in that browser's localStorage), click a ticker, and
-  pick stars in the panel. Clicking the current star again, or 清除, removes it.
-  `#owner` again, or 退出 on the pill, leaves owner mode.
+- **Rate:** open any page with `#owner` (e.g. `https://www.rudystock.com/#owner`)
+  to switch on the star editor in that browser (kept in localStorage), click a
+  ticker, and pick stars in the panel. Clicking the current star again, or 清除,
+  removes it. `#owner` again, or 退出 on the pill, leaves owner mode.
+- **No password**, by the owner's choice: the editor is just hidden from visitors,
+  and the API accepts any write. Anyone who finds `#owner` can change ratings.
 - **Code:** `public/ratings.js` (badges + editor), `functions/_ratings.js` and
-  `functions/api/ratings.js` (`GET` edge-cached 5 minutes; `POST` needs
-  `Authorization: Bearer <OWNER_TOKEN>`), table `owner_ratings` (never pruned).
-  Locally, put `OWNER_TOKEN=...` in `.dev.vars` (git-ignored).
+  `functions/api/ratings.js` (`GET` edge-cached 5 minutes, `POST {symbol, stars}`),
+  table `owner_ratings` (never pruned).
 
 ## For AI agents and scheduled tasks
 
