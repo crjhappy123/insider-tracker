@@ -3,7 +3,8 @@ name: Daily EDGAR ingest → D1
 on:
   schedule:
     # Twice daily (UTC). SEC's daily master index for a trading day is only
-    # finalized ~22:00 ET, so we run:
+    # finalized ~22:00 ET (sometimes days later; scraper.edgar then reads EDGAR
+    # full-text search instead), so we run:
     #   03:00 UTC — after the US close + index finalize (~22:00 ET): captures
     #               the day that just closed, same evening for US users.
     #   13:00 UTC — before the US open (~08:00 ET): refresh + self-heal any
@@ -15,7 +16,7 @@ on:
   workflow_dispatch: # allow manual runs
     inputs:
       date:
-        description: "Date to ingest (YYYY-MM-DD). Defaults to yesterday→today."
+        description: "Date to ingest (YYYY-MM-DD). Defaults to every day since the newest held (at least yesterday→today)."
         required: false
 
 jobs:
@@ -52,8 +53,16 @@ jobs:
             START="$MANUAL"; END="$MANUAL"
           else
             # Ingest yesterday→today so a run always self-heals the prior day
-            # and picks up today's filings as soon as its index is available.
+            # and picks up today's filings so far. Reach further back, to the day
+            # after the newest one D1 holds (at most a week), so a run GitHub
+            # starts late, or a day SEC indexed late, is never skipped.
             START="$(date -u -d 'yesterday' +%F)"; END="$(date -u +%F)"
+            HELD="$(python -c "import sqlite3; print(sqlite3.connect('insider.db').execute('select max(filing_date) from transactions').fetchone()[0] or '')")"
+            if [ -n "$HELD" ]; then
+              NEXT="$(date -u -d "$HELD + 1 day" +%F)"; FLOOR="$(date -u -d '7 days ago' +%F)"
+              if [[ "$NEXT" < "$START" ]]; then START="$NEXT"; fi
+              if [[ "$START" < "$FLOOR" ]]; then START="$FLOOR"; fi
+            fi
           fi
           echo "Ingesting $START..$END"
           echo "START=$START" >> "$GITHUB_ENV"

@@ -73,10 +73,12 @@ def daily_form4_filings(day: date) -> list[FilingRef]:
         resp = _get(url)
     except requests.HTTPError as e:
         # S3 returns 404 for missing keys, and 403 AccessDenied for a date whose
-        # index is not published yet (e.g. the current/future day). Treat both as
-        # "no index available".
+        # index is not published yet. SEC sometimes posts a day's index days late
+        # (on 2026-12-09 the newest was still 12-04), so fall back to full-text
+        # search, which lists the same filings within minutes; on weekends and
+        # holidays it simply has none.
         if e.response is not None and e.response.status_code in (403, 404):
-            return []
+            return _efts_form4_filings(day)
         raise
 
     filings: list[FilingRef] = []
@@ -90,6 +92,46 @@ def daily_form4_filings(day: date) -> list[FilingRef]:
         accession = filename.rsplit("/", 1)[-1].replace(".txt", "")
         filings.append(FilingRef(cik.strip(), company.strip(), accession))
     return filings
+
+
+EFTS = "https://efts.sec.gov/LATEST/search-index"
+
+
+def _efts_form4_filings(day: date) -> list[FilingRef]:
+    """Form 4 filings for `day` from EDGAR full-text search (100 per page).
+
+    Same set as the daily index (525 vs 526 on 2026-12-04). A filing's folder
+    exists under each CIK on it, so any of them builds the archive path.
+    """
+    filings: list[FilingRef] = []
+    seen: set[str] = set()
+    offset = 0
+    while True:
+        data = _get(
+            EFTS,
+            params={
+                "forms": "4",
+                "dateRange": "custom",
+                "startdt": day.isoformat(),
+                "enddt": day.isoformat(),
+                "from": offset,
+            },
+        ).json()["hits"]
+        hits = data.get("hits") or []
+        for h in hits:
+            s = h.get("_source") or {}
+            acc, ciks = s.get("adsh"), s.get("ciks") or []
+            # forms=4 also matches 4/A; the index path only takes originals.
+            if s.get("form") != "4" or not acc or not ciks or acc in seen:
+                continue
+            seen.add(acc)
+            names = s.get("display_names") or [""]
+            filings.append(
+                FilingRef(str(int(ciks[-1])), names[-1].split(" (")[0].strip(), acc)
+            )
+        offset += len(hits)
+        if not hits or offset >= (data.get("total") or {}).get("value", 0):
+            return filings
 
 
 def _find_ownership_xml_url(cik: str, accession_no: str) -> str | None:

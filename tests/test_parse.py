@@ -74,3 +74,40 @@ def test_amounts_and_computed_value():
 def test_empty_or_bad_xml_is_safe():
     assert parse_form4(b"not xml", FILING) == []
     assert parse_form4(b"<ownershipDocument></ownershipDocument>", FILING) == []
+
+
+def test_unpublished_index_falls_back_to_full_text_search(monkeypatch):
+    """SEC can post a day's index days late; full-text search lists the same
+    Form 4s, so a 403 on the index pages through that instead (4/A dropped)."""
+    import requests
+
+    from scraper import edgar
+
+    def hit(acc, form="4"):
+        return {"_source": {"adsh": acc, "form": form, "ciks": ["0002161365", "0001698991"],
+                            "display_names": ["Arntzen Steven W.  (CIK 0002161365)",
+                                              "Accel Entertainment, Inc.  (ACEL)  (CIK 0001698991)"]}}
+
+    pages = [[hit("a-1"), hit("a-2", "4/A"), hit("a-1")], [hit("a-3")]]
+    asked = []
+
+    class Resp:
+        def __init__(self, page):
+            self.page = page
+
+        def json(self):
+            return {"hits": {"total": {"value": 4}, "hits": self.page}}
+
+    def fake_get(url, params=None, **kw):
+        if url.endswith(".idx"):
+            err = requests.HTTPError("403")
+            err.response = type("R", (), {"status_code": 403})()
+            raise err
+        asked.append(params["from"])
+        return Resp(pages[len(asked) - 1])
+
+    monkeypatch.setattr(edgar, "_get", fake_get)
+    got = edgar.daily_form4_filings(date(2026, 12, 7))
+    assert [f.accession_no for f in got] == ["a-1", "a-3"]
+    assert got[0].cik == "1698991" and got[0].company_name == "Accel Entertainment, Inc."
+    assert asked == [0, 3]
