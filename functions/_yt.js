@@ -85,10 +85,13 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
 .video-summary{margin-bottom:.35rem;font-size:.88rem;line-height:1.6;color:var(--ink)}
 .video-views{font-size:.82rem;line-height:1.65;color:var(--ink2);white-space:pre-wrap}
 /* macro report */
-.macro-hero{padding:1.25rem 1.4rem;margin-bottom:1rem}
+.macro-hero{padding:1.3rem 1.45rem;margin-bottom:1rem;position:relative;overflow:hidden}
+.macro-hero.mood-bull{background:radial-gradient(680px 210px at 12% -25%,color-mix(in srgb,var(--buy) 16%,transparent),transparent 72%),var(--surface)}
+.macro-hero.mood-bear{background:radial-gradient(680px 210px at 12% -25%,color-mix(in srgb,var(--sell) 16%,transparent),transparent 72%),var(--surface)}
+.macro-hero.mood-flat{background:radial-gradient(680px 210px at 12% -25%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 72%),var(--surface)}
 .mh-top{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.6rem}
 .mh-meta{font-size:.8rem;color:var(--muted)}
-.mh-headline{margin:0 0 1rem;font-size:1.35rem;line-height:1.45;font-weight:800;letter-spacing:-.01em}
+.mh-headline{margin:0 0 1rem;font-size:1.35rem;line-height:1.45;font-weight:800;letter-spacing:-.015em}
 .mh-pending{margin:0 0 1rem;font-size:.9rem;line-height:1.6;color:var(--ink2)}
 .mh-mood{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .mh-label{font-size:.78rem;font-weight:600;color:var(--muted)}
@@ -98,8 +101,8 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
 .mb-bull{background:var(--buy);color:#fff}
 .mb-bear{background:var(--sell);color:#fff}
 .mb-flat{background:var(--thead);color:var(--ink2)}
-.date-badge{padding:.18rem .6rem;border:1.5px solid var(--ink);border-radius:8px;font-size:.8rem;font-weight:700;
-  font-variant-numeric:tabular-nums}
+.date-badge{padding:.18rem .6rem;border:1.5px solid var(--ink);border-radius:8px;
+  font-family:var(--font-mono);font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums}
 .macro-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-bottom:1rem}
 .mblock{padding:1.05rem 1.25rem}
 .mblock.wide{grid-column:1/-1}
@@ -136,10 +139,13 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
 @media (max-width:700px){.heat-box.wide{display:none}.heat-box.tall{display:block}}
 .ht{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.12em;
   padding:.25em;border:2px solid var(--surface);border-radius:10px;color:var(--ink);text-decoration:none;
-  text-align:center;line-height:1.15;overflow:hidden}
+  text-align:center;line-height:1.15;overflow:hidden;transition:filter .15s,box-shadow .15s}
+.ht::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.14),transparent 58%)}
 .ht.strong{color:#fff}
-.ht:hover{filter:brightness(1.07) saturate(1.1)}
-.ht-tk{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.ht:hover{filter:brightness(1.08) saturate(1.12);z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.22)}
+.ht-tk{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-family:var(--font-mono);font-weight:800}
 .ht-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;opacity:.9}
 .ht-meta{max-width:100%;overflow:hidden;white-space:nowrap;font-size:11px;opacity:.85}
 .heat-legend{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin-bottom:1.2rem;font-size:.76rem;color:var(--muted)}
@@ -492,7 +498,10 @@ export function renderMacroPage({ dates, sel, report, videos }) {
       : "";
 
   const meta = videos.length ? `${creators} 位博主的 ${videos.length} 个视频` : "";
-  const hero = `<section class="card macro-hero">
+  const mood =
+    (report && STANCE_CLASS[report.stance]) ||
+    (counts.看多 > counts.看空 ? "bull" : counts.看空 > counts.看多 ? "bear" : "flat");
+  const hero = `<section class="card macro-hero mood-${mood}">
   <div class="mh-top">${report ? stanceTag(report.stance, `整体${report.stance || "中性"}`) : ""}<span class="mh-meta">${meta}</span></div>
   ${
     report && report.headline

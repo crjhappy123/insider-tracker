@@ -204,27 +204,33 @@ export const PAGE_SCRIPT = `<script>
 // Theme tokens. Light is the default (it follows the OS), dark via the OS or the
 // toggle; both palettes are declared once and applied in all four places.
 const LIGHT = `color-scheme:light;
-  --plane:#f5f6fa; --surface:#fff; --side:#fafbfd; --glass:rgba(15,23,42,.03);
-  --hover:rgba(15,23,42,.045); --thead:#f1f3f8;
-  --ink:#1c1f26; --ink2:#4a4f5a; --muted:#8b909b;
-  --border:#e5e7ee; --zebra:rgba(15,23,42,.022);
+  --plane:#f4f6fb; --surface:#fff; --surface-glass:rgba(255,255,255,.78);
+  --side:#fafbfd; --glass:rgba(15,23,42,.032);
+  --hover:rgba(15,23,42,.048); --thead:#f1f3f9;
+  --ink:#161922; --ink2:#4a505e; --muted:#868d9c;
+  --border:#e4e7f0; --zebra:rgba(15,23,42,.022);
   --buy:#15803d; --sell:#dc2626; --accent:#2f5bea; --accent-soft:rgba(47,91,234,.09);
   --own:#b45309; --own-soft:rgba(217,119,6,.12);
-  --shadow:0 1px 2px rgba(16,24,40,.05),0 2px 8px rgba(16,24,40,.04);`;
+  --depth:rgba(21,128,61,.12);
+  --card-rim:inset 0 1px 0 rgba(255,255,255,.85);
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.045);`;
 const DARK = `color-scheme:dark;
-  --plane:#0e1014; --surface:#161920; --side:#12151b; --glass:rgba(255,255,255,.035);
-  --hover:rgba(255,255,255,.05); --thead:#1c2029;
-  --ink:#eceef3; --ink2:#b4b9c4; --muted:#7d8390;
-  --border:rgba(255,255,255,.08); --zebra:rgba(255,255,255,.022);
-  --buy:#2fbf62; --sell:#ef4444; --accent:#6d95ff; --accent-soft:rgba(109,149,255,.14);
-  --own:#fbbf24; --own-soft:rgba(251,191,36,.14);
-  --shadow:none;`;
+  --plane:#0b0d12; --surface:#13161e; --surface-glass:rgba(15,18,24,.76);
+  --side:#0f1218; --glass:rgba(255,255,255,.04);
+  --hover:rgba(255,255,255,.055); --thead:#191d27;
+  --ink:#eef0f5; --ink2:#b1b7c5; --muted:#7c8496;
+  --border:rgba(255,255,255,.085); --zebra:rgba(255,255,255,.024);
+  --buy:#34d399; --sell:#f87171; --accent:#6d95ff; --accent-soft:rgba(109,149,255,.15);
+  --own:#fbbf24; --own-soft:rgba(251,191,36,.15);
+  --depth:rgba(52,211,153,.15);
+  --card-rim:inset 0 1px 0 rgba(255,255,255,.065);
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.28);`;
 
 // The full stylesheet, shared by every page so they read as one site. Market-cap
 // *tier thresholds* differ per market (see each module's mcapTier), but the tier
 // class names — and therefore these styles — are the same.
 export const PAGE_CSS = `
-:root{${LIGHT}}
+:root{--font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;${LIGHT}}
 @media (prefers-color-scheme:dark){:root{${DARK}}}
 /* explicit theme override (toggle button); beats the media query by specificity */
 html[data-theme="light"]{${LIGHT}}
@@ -232,24 +238,34 @@ html[data-theme="dark"]{${DARK}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(--plane);
-  font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  font-family:"Inter",system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* ---- app shell: top bar + sidebar ---- */
 .topbar{position:sticky;top:0;z-index:30;height:60px;display:flex;align-items:center;gap:1rem;
-  padding:0 clamp(.9rem,2vw,1.5rem);background:var(--surface);border-bottom:1px solid var(--border)}
-.brand{display:flex;align-items:center;gap:.6rem;font-size:1.2rem;font-weight:800;letter-spacing:-.01em;
+  padding:0 clamp(.9rem,2vw,1.5rem);background:var(--surface-glass);
+  backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
+  border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:.6rem;font-size:1.18rem;font-weight:800;letter-spacing:-.02em;
   color:var(--ink);text-decoration:none;white-space:nowrap}
 .brand-mark{width:32px;height:32px;flex:none;border-radius:10px;display:grid;place-items:center;color:#fff;
-  background:var(--accent)}
+  background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 72%,#8b5cf6));
+  box-shadow:0 2px 10px color-mix(in srgb,var(--accent) 32%,transparent)}
 .top-right{margin-left:auto;display:flex;align-items:center;gap:.75rem}
-.mclock{display:flex;align-items:center;gap:.45rem;font-size:.8rem;color:var(--muted);white-space:nowrap;
-  font-variant-numeric:tabular-nums}
+.mclock{display:flex;align-items:center;gap:.45rem;padding:.24rem .62rem;border-radius:999px;
+  font-family:var(--font-mono);font-size:.76rem;color:var(--muted);white-space:nowrap;
+  background:var(--glass);border:1px solid var(--border);font-variant-numeric:tabular-nums}
 .mclock i{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.6}
-.mclock.open i{background:var(--buy);opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--buy) 22%,transparent)}
+.mclock.open{color:var(--ink2);border-color:color-mix(in srgb,var(--buy) 30%,var(--border))}
+.mclock.open i{background:var(--buy);opacity:1;box-shadow:0 0 0 0 color-mix(in srgb,var(--buy) 50%,transparent);
+  animation:pulse-live 2.2s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes pulse-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--buy) 52%,transparent)}
+  70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .theme-btn{width:36px;height:36px;flex:none;display:grid;place-items:center;padding:0;border-radius:50%;
-  background:var(--plane);color:var(--ink2);border:1px solid var(--border);cursor:pointer}
-.theme-btn:hover{color:var(--accent);border-color:var(--accent);filter:none}
+  background:var(--glass);color:var(--ink2);border:1px solid var(--border);cursor:pointer;
+  transition:color .15s,border-color .15s,background .15s}
+.theme-btn:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft);filter:none}
 .layout{display:grid;grid-template-columns:212px minmax(0,1fr);min-height:calc(100vh - 60px)}
 .side{position:sticky;top:60px;align-self:start;height:calc(100vh - 60px);overflow-y:auto;
   padding:1rem .75rem;background:var(--side);border-right:1px solid var(--border)}
@@ -288,8 +304,9 @@ body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(
   .nav-item svg{display:none}
 }
 /* ---- components ---- */
-.card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
-.tablecard{border-radius:14px;box-shadow:var(--shadow)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  box-shadow:var(--card-rim),var(--shadow)}
+.tablecard{border-radius:14px;box-shadow:var(--card-rim),var(--shadow)}
 .tag{color:var(--muted);font-size:.82rem}
 /* filters: a plain row above the table, not another card */
 form.filters{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;margin:1.4rem 0 .9rem}
@@ -314,20 +331,28 @@ thead th[data-type]::after{content:"⇅";margin-left:.3rem;opacity:.45;font-size
 thead th[data-dir=asc]::after{content:"▲";opacity:.9}
 thead th[data-dir=desc]::after{content:"▼";opacity:.9}
 tbody tr:last-child td{border-bottom:none}
+tbody tr{transition:background .12s}
 tbody tr:hover{background:var(--hover)}
 /* zebra striping (JS-tagged so it survives sorting & detail rows) */
-tbody tr.alt td{background-image:linear-gradient(var(--zebra),var(--zebra))}
-td.n{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.alt td:not(.val){background-image:linear-gradient(var(--zebra),var(--zebra))}
+td.n{text-align:right;font-family:var(--font-mono);font-size:.82rem;font-variant-numeric:tabular-nums}
 td.dim{color:var(--muted)}
 td.co{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 /* With the sidebar, a 1280px laptop has ~1000px for the 9-column insider tables:
    share count is the column that can go. */
 @media (max-width:1360px){th.qty,td.qty{display:none}}
-td.val{font-weight:600}
+/* Orderbook-style depth bar: right-aligned subtle fill proportional to --bar. */
+td.val{font-weight:600;
+  background-image:linear-gradient(90deg,transparent calc(100% - var(--bar,0%)),
+    color-mix(in srgb,var(--buy) 4%,transparent) calc(100% - var(--bar,0%)),var(--depth) 100%)}
+tbody tr.alt td.val{
+  background-image:linear-gradient(90deg,transparent calc(100% - var(--bar,0%)),
+    color-mix(in srgb,var(--buy) 4%,transparent) calc(100% - var(--bar,0%)),var(--depth) 100%),
+    linear-gradient(var(--zebra),var(--zebra))}
 td.tk{line-height:1.2}
 /* Tickers are click-to-copy. width:fit-content so the hover underline hugs the
    text instead of spanning the whole cell. */
-.ticker{display:block;width:fit-content;font-weight:700;letter-spacing:.02em;
+.ticker{display:block;width:fit-content;font-family:var(--font-mono);font-weight:700;letter-spacing:.01em;
   color:var(--accent);cursor:pointer}
 .ticker:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 /* The "copied" ✓: zero width + visible overflow, so it draws beside the ticker
@@ -335,13 +360,14 @@ td.tk{line-height:1.2}
 .copied{display:inline-block;width:0;overflow:visible;position:relative;left:.28rem;
   white-space:nowrap;color:var(--buy);font-weight:700;animation:copied-in .12s ease-out}
 @keyframes copied-in{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
-.mcap{display:block;font-size:.68rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.mcap{display:block;font-family:var(--font-mono);font-size:.67rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .code{color:var(--muted);font-size:.72rem}
 tbody tr.buy td:first-child{box-shadow:inset 3px 0 0 var(--buy)}
 .empty{text-align:center;padding:2.5rem;color:var(--muted)}
 .count{font-size:.78rem;color:var(--muted);margin:.2rem 0 .6rem}
 h2{margin:0;font-size:1rem;font-weight:700}
-.report{padding:1.05rem 1.25rem .9rem;margin-bottom:1rem}
+.report{padding:1.1rem 1.3rem .95rem;margin-bottom:1rem;
+  background:radial-gradient(680px 180px at 12% -30%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 72%),var(--surface)}
 .report-head{display:flex;align-items:baseline;gap:.6rem;margin-bottom:.45rem}
 .report-head .dim{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .report-body{max-width:56em;margin:0 0 .7rem;font-size:.9rem;line-height:1.65;color:var(--ink2)}
@@ -365,14 +391,15 @@ h2{margin:0;font-size:1rem;font-weight:700}
   .pick-gist{grid-column:1/-1;grid-row:2;white-space:normal;color:var(--ink2);font-size:.82rem}
   .pick-comment{padding-left:0}
 }
-.ai{display:inline-flex;align-items:center;gap:.35rem;padding:.12rem .45rem;border-radius:6px;
-  font-weight:700;font-size:.72rem;cursor:help;vertical-align:middle}
-.ai .ai-n{min-width:1.3rem;text-align:center;font-variant-numeric:tabular-nums}
+.ai{display:inline-flex;align-items:center;gap:.35rem;padding:.14rem .48rem;border-radius:7px;
+  font-weight:700;font-size:.72rem;cursor:help;vertical-align:middle;
+  border:1px solid color-mix(in srgb,currentColor 16%,transparent);transition:filter .12s}
+.ai .ai-n{min-width:1.3rem;text-align:center;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .ai .ai-bar{width:2.1rem;height:.32rem;border-radius:3px;background:color-mix(in srgb,currentColor 22%,transparent);overflow:hidden}
 .ai .ai-bar>span{display:block;height:100%;background:currentColor;border-radius:3px}
-.ai.hi{color:var(--buy);background:color-mix(in srgb,var(--buy) 18%,transparent)}
-.ai.mid{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
-.ai.lo{color:var(--muted);background:var(--glass)}
+.ai.hi{color:var(--buy);background:color-mix(in srgb,var(--buy) 15%,transparent)}
+.ai.mid{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.ai.lo{color:var(--muted);background:var(--glass);border-color:var(--border)}
 /* clickable AI pill that expands a detail row (mobile-friendly, no hover needed) */
 .ai[data-detail]{cursor:pointer}
 .ai[data-detail]::after{content:"›";opacity:.55;transition:transform .15s;display:inline-block}
@@ -386,33 +413,41 @@ tr.detail .r{color:var(--ink);font-weight:700;font-size:.74rem;margin-right:.5re
 .lb-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.7rem;flex-wrap:wrap}
 .lb-tabs{display:flex;gap:.3rem}
 .lb-tab{font-size:.8rem;font-weight:600;color:var(--muted);min-width:2.2rem;text-align:center;
-  padding:.25rem .6rem;border:1px solid var(--border);border-radius:8px;cursor:pointer}
+  padding:.26rem .65rem;border:1px solid var(--border);border-radius:8px;cursor:pointer;
+  transition:background .15s,color .15s,border-color .15s}
 .lb>input:focus-visible~.lb-head .lb-tabs{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}
 .lb-tab:hover{color:var(--ink)}
 #lb-d:checked~.lb-head .lb-tab-d,#lb-w:checked~.lb-head .lb-tab-w,
 #lb-q:checked~.lb-head .lb-tab-q,#lb-y:checked~.lb-head .lb-tab-y{
-  color:#fff;background:var(--accent);border-color:transparent}
-.lb-panel{display:none;flex-direction:column;gap:.2rem;min-width:34rem}
+  color:#fff;background:var(--accent);border-color:transparent;
+  box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 32%,transparent)}
+.lb-panel{display:none;flex-direction:column;gap:.2rem;min-width:35rem}
 #lb-d:checked~.lb-panel-d,#lb-w:checked~.lb-panel-w,
 #lb-q:checked~.lb-panel-q,#lb-y:checked~.lb-panel-y{display:flex}
 .lb-row{display:grid;
-  grid-template-columns:1.4rem minmax(6rem,1fr) auto 5.5rem 4.5rem 4rem 4.75rem;
-  align-items:center;gap:.6rem;padding:.4rem .5rem;border-radius:8px}
+  grid-template-columns:1.65rem minmax(6rem,1fr) auto 5.6rem 4.6rem 4.8rem 5rem;
+  align-items:center;gap:.6rem;padding:.42rem .55rem;border-radius:8px;transition:background .12s}
 .lb-row:hover{background:var(--glass)}
 .lb-colhead{color:var(--muted);font-size:.72rem;
-  padding-bottom:.15rem;border-bottom:1px solid var(--border);border-radius:0}
+  padding-bottom:.2rem;border-bottom:1px solid var(--border);border-radius:0}
 .lb-colhead:hover{background:none}
-.lb-rank{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.8rem;text-align:right}
+.lb-rank{color:var(--muted);font-family:var(--font-mono);font-variant-numeric:tabular-nums;
+  font-size:.76rem;text-align:center;width:1.45rem;height:1.45rem;line-height:1.45rem;border-radius:6px;justify-self:center}
+.lb-rank.r1{color:var(--own);background:var(--own-soft);font-weight:800}
+.lb-rank.r2{color:var(--ink2);background:color-mix(in srgb,var(--muted) 18%,transparent);font-weight:700}
+.lb-rank.r3{color:#c2672d;background:rgba(194,103,45,.15);font-weight:700}
 .lb-tk{display:flex;flex-direction:column;line-height:1.15;overflow:hidden}
 .lb-co{color:var(--ink2);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-entry{display:flex;flex-direction:column;line-height:1.15;text-align:right}
-.lb-px{font-size:.8rem;font-variant-numeric:tabular-nums;text-align:right}
-.lb-date{font-size:.64rem;color:var(--muted)}
-.lb-gain{font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
-.lb-gain.up{color:var(--buy)}
-.lb-gain.down{color:var(--sell)}
+.lb-px{font-family:var(--font-mono);font-size:.79rem;font-variant-numeric:tabular-nums;text-align:right}
+.lb-date{font-family:var(--font-mono);font-size:.63rem;color:var(--muted)}
+.lb-gain{font-family:var(--font-mono);font-size:.76rem;font-weight:700;font-variant-numeric:tabular-nums;
+  text-align:right;justify-self:end}
+.lb-gain.up,.lb-gain.down{padding:.12rem .45rem;border-radius:6px;line-height:1.3}
+.lb-gain.up{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent)}
+.lb-gain.down{color:var(--sell);background:color-mix(in srgb,var(--sell) 14%,transparent)}
 .lb-gain.dim{color:var(--muted);font-weight:400}
-.lb-val{font-size:.8rem;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.lb-val{font-family:var(--font-mono);font-size:.79rem;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
 /* Market-cap tiers: a left stripe and coloured cap text. Rows stay neutral so the
    green/red of money and the AI pills are the only fills in the table. */
 :root{--mc-mega:#c8911c;--mc-large:var(--accent);--mc-mid:#1f9e8f;--mc-small:#9aa0aa;--mc-micro:var(--border)}
@@ -448,7 +483,7 @@ tbody tr.mc-mid   .mcap{color:var(--mc-mid)}
   table.ins tbody tr.alt td{background-image:none}
   table.ins td.tk{grid-area:tk;display:flex;align-items:baseline;gap:.5rem}
   table.ins td.tk .mcap{display:inline}
-  table.ins td.val{grid-area:val;font-size:.95rem}
+  table.ins td.val{grid-area:val;font-size:.95rem;background-image:none}
   /* width:0 + min-width:100%: a long name fills its area without widening the
      auto columns the bottom line (date, people, buys, price) sits in. */
   table.ins td.co{grid-area:co;width:0;min-width:100%;max-width:none;color:var(--ink2)}
@@ -482,16 +517,17 @@ tbody tr.mc-mid   .mcap{color:var(--mc-mid)}
 /* ---- K-line panel (public/chart.js): a right-hand drawer, a bottom sheet on phones ---- */
 html.kd-open{overflow:hidden}
 .kd-root[hidden]{display:none}
-.kd-backdrop{position:fixed;inset:0;z-index:60;background:rgba(10,12,16,.4);animation:kd-fade .15s ease-out}
+.kd-backdrop{position:fixed;inset:0;z-index:60;background:rgba(8,10,16,.48);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:kd-fade .15s ease-out}
 .kd{position:fixed;z-index:61;top:0;right:0;bottom:0;width:min(780px,100vw);display:flex;flex-direction:column;gap:.65rem;
   padding:1rem 1.25rem 1.2rem;overflow-y:auto;background:var(--surface);border-left:1px solid var(--border);
-  box-shadow:-14px 0 36px rgba(0,0,0,.14);animation:kd-in .18s ease-out;outline:none}
+  box-shadow:var(--card-rim),-18px 0 44px rgba(0,0,0,.22);animation:kd-in .18s ease-out;outline:none}
 @keyframes kd-in{from{transform:translateX(28px)}to{transform:none}}
 @keyframes kd-up{from{transform:translateY(36px)}to{transform:none}}
 @keyframes kd-fade{from{opacity:0}to{opacity:1}}
 .kd-head{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .kd-title{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap;min-width:0}
-.kd-sym{font-size:1.35rem;font-weight:800;letter-spacing:.01em}
+.kd-sym{font-family:var(--font-mono);font-size:1.35rem;font-weight:800;letter-spacing:-.01em}
 .kd-name{font-size:.9rem;color:var(--ink2)}
 .kd-mkt{padding:.08rem .45rem;border-radius:6px;font-size:.7rem;font-weight:700;color:var(--accent);background:var(--accent-soft)}
 .kd-actions{margin-left:auto;display:flex;align-items:center;gap:.4rem}
@@ -525,14 +561,19 @@ html.kd-open{overflow:hidden}
   border:1px solid var(--own);border-radius:999px;box-shadow:var(--shadow)}
 .own-mode button{padding:.15rem .55rem;font-size:.75rem;color:var(--own);background:var(--own-soft);
   border:0;border-radius:999px;cursor:pointer}
-.kd-last{font-size:1.6rem;font-weight:800}
-.kd-chg{font-weight:700}
+.kd-last{font-family:var(--font-mono);font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+.kd-chg{font-family:var(--font-mono);font-weight:700}
+.kd-ins-diff{display:inline-flex;align-items:center;gap:.25rem;padding:.14rem .5rem;border-radius:999px;
+  font-family:var(--font-mono);font-size:.73rem;font-weight:700;cursor:help}
+.kd-ins-diff.below{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent);
+  border:1px solid color-mix(in srgb,var(--buy) 28%,transparent)}
+.kd-ins-diff.above{color:var(--ink2);background:var(--glass);border:1px solid var(--border)}
 .kd-date{font-size:.78rem;color:var(--muted)}
 .kd-tools{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .kd-seg{display:inline-flex;gap:.2rem;padding:.2rem;background:var(--plane);border:1px solid var(--border);border-radius:10px}
 .kd-seg button{padding:.3rem .75rem;font-size:.8rem;font-weight:600;color:var(--ink2);background:transparent;border-radius:8px}
 .kd-seg button.on{color:#fff;background:var(--accent)}
-.kd-legend{font-size:.76rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.kd-legend{font-family:var(--font-mono);font-size:.74rem;color:var(--ink2);font-variant-numeric:tabular-nums}
 .kd-chart{position:relative;flex:none;height:420px}
 .kd-msg{display:grid;place-items:center;height:100%;padding:1rem;font-size:.9rem;color:var(--muted);text-align:center}
 .kd-keys{display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:.72rem;color:var(--muted)}
@@ -628,6 +669,9 @@ export function renderShell({ active, title, body, css = "", lang = "zh-CN", mar
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · RudyStock</title>
 <link rel="icon" href="${FAVICON}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
 ${THEME_BOOT}
 <style>${PAGE_CSS}${css}</style></head><body>
 <header class="topbar">
@@ -644,7 +688,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=4" defer></script>
+<script src="/chart.js?v=5" defer></script>
 <script src="/ratings.js?v=1" defer></script>
 </body></html>`;
 }
@@ -756,7 +800,7 @@ export function renderBoards(boards, fmt, L) {
     <span class="lb-px">${esc(L.colNow)}</span><span class="lb-gain">${esc(L.colGain)}</span>
     <span class="lb-val">${esc(L.colBought)}</span></div>`;
   const row = (r, i) => `<div class="lb-row">
-    <span class="lb-rank">${i + 1}</span>
+    <span class="lb-rank${i < 3 ? ` r${i + 1}` : ""}">${i + 1}</span>
     <span class="lb-tk"><span class="ticker">${esc(r.ticker || "—")}</span>
       <span class="lb-co">${esc(r.company_name || "")}</span></span>
     ${aiPill(r.score, { rating: r.rating, comment: r.comment })}

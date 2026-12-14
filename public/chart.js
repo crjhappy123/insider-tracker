@@ -34,7 +34,12 @@
 
   function hashSymbol() {
     var m = /^#k=(.+)$/.exec(location.hash);
-    return m ? normalize(decodeURIComponent(m[1])) : null;
+    if (!m) return null;
+    try {
+      return normalize(decodeURIComponent(m[1]));
+    } catch (e) {
+      return null;
+    }
   }
 
   function loadLib() {
@@ -273,10 +278,21 @@
       var last = bars[bars.length - 1];
       var prev = bars.length > 1 ? bars[bars.length - 2][4] : last[1];
       var chg = prev ? (last[4] / prev - 1) * 100 : 0;
+      var avg = insiderAvg(data.insider);
+      var diffHtml = "";
+      if (avg && avg > 0) {
+        var diff = (last[4] / avg - 1) * 100;
+        var curSym = data.market === "cn" ? "¥" : "$";
+        diffHtml =
+          '<span class="kd-ins-diff ' + (diff <= 0 ? "below" : "above") + '" title="内部人买入均价 ' +
+          curSym + px(avg) + (diff <= 0 ? "（当前低于内部人成本）" : "（当前高于内部人成本）") + '">' +
+          "较内部人均价 " + (diff >= 0 ? "+" : "") + diff.toFixed(1) + "%</span>";
+      }
       $(".kd-quote").innerHTML =
         '<span class="kd-last">' + px(last[4]) + "</span>" +
         '<span class="kd-chg" style="color:' + (chg >= 0 ? c.up : c.down) + '">' +
         (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%</span>" +
+        diffHtml +
         '<span class="kd-date">' + esc(data.currency || "") + " · 截至 " + esc(last[0]) + " 收盘</span>";
       draw(data, c);
     } else {

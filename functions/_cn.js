@@ -244,10 +244,13 @@ function latestDay(rows) {
 // Render the full A-share page.
 export function renderPage(rows, f, report, boards) {
   const latest = latestDay(rows);
+  const maxVal = rows.reduce((m, r) => Math.max(m, Number(r.value) || 0), 0);
 
   const bodyRows = rows.length
     ? rows
         .map((r) => {
+          const val = Number(r.value) || 0;
+          const bar = maxVal > 0 && val > 0 ? Math.min(100, Math.sqrt(val / maxVal) * 100).toFixed(1) : "0";
           const detail =
             r.ai_score != null && r.ai_comment
               ? `<tr class="detail" hidden><td colspan="9">` +
@@ -265,7 +268,7 @@ export function renderPage(rows, f, report, boards) {
             <td class="aic" data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
             <td class="n px" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "¥" + Number(r.avg_price).toFixed(2) : ""}</td>
             <td class="n qty" data-v="${r.shares ?? -1}">${num(r.shares)}</td>
-            <td class="n val" data-v="${r.value ?? -1}">${r.value != null ? money(r.value) : ""}</td>
+            <td class="n val" data-v="${r.value ?? -1}" style="--bar:${bar}%">${r.value != null ? money(r.value) : ""}</td>
           </tr>${detail}`;
         })
         .join("")
