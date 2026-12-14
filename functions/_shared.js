@@ -158,6 +158,7 @@ export const PAGE_SCRIPT = `<script>
     var PAGES=[
       {kind:'nav',title:'美股 Insider',sub:'SEC Form 4 内部人买入',tag:'页面',href:'/'},
       {kind:'nav',title:'A股 Insider',sub:'董监高二级市场增持',tag:'页面',href:'/cn'},
+      {kind:'nav',title:'AI 投委会',sub:'5 位大师评委 + 投资总监并行评审',tag:'页面',href:'/council'},
       {kind:'nav',title:'博主 · 个股观点',sub:'财经 YouTuber 个股表态与 Score',tag:'页面',href:'/yt'},
       {kind:'nav',title:'博主 · 宏观报告',sub:'每日 AI 宏观情绪汇总',tag:'页面',href:'/yt/macro'},
       {kind:'nav',title:'博主 · 热力图',sub:'个股多空热力分布与推荐榜',tag:'页面',href:'/yt/heatmap'},
@@ -173,8 +174,8 @@ export const PAGE_SCRIPT = `<script>
         var sym=normSym(el.getAttribute('data-copy')||el.textContent);
         if(!sym||seen[sym])return;
         seen[sym]=1;
-        var row=el.closest('tr,.lb-row,.pick,.rec,.kpi');
-        var co=row&&row.querySelector('.co,.lb-co,.pick-co,.stk-name,.rec-name,.kpi-co');
+        var row=el.closest('tr,.lb-row,.pick,.rec,.kpi,.cc');
+        var co=row&&row.querySelector('.co,.lb-co,.pick-co,.stk-name,.rec-name,.kpi-co,.cc-co');
         var name=co?(co.textContent||'').trim():'';
         out.push({kind:'stock',sym:sym,title:sym,sub:name,tag:'日K'});
       });
@@ -776,8 +777,25 @@ html.kd-open{overflow:hidden}
 .kd-st.bull{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent)}
 .kd-st.bear{color:var(--sell);background:color-mix(in srgb,var(--sell) 14%,transparent)}
 .kd-st.flat{color:var(--muted);background:var(--glass)}
+.kd-st.split{color:var(--own);background:var(--own-soft)}
 .kd-pn{font-weight:700;color:var(--accent)}
 .kd-why{flex-basis:100%;color:var(--ink2)}
+/* Parallel AI Hedge Fund Council badges (tables) & drawer section */
+.hf-tag{display:inline-flex;align-items:center;margin-left:.32rem;padding:.08rem .38rem;border-radius:6px;
+  font-family:var(--font-mono);font-size:.66rem;font-weight:700;text-decoration:none;vertical-align:middle;
+  border:1px solid var(--border);transition:filter .12s}
+.hf-tag:hover{filter:brightness(1.08)}
+.hf-tag.bull{color:var(--buy);background:color-mix(in srgb,var(--buy) 12%,transparent);
+  border-color:color-mix(in srgb,var(--buy) 30%,transparent)}
+.hf-tag.bear{color:var(--sell);background:color-mix(in srgb,var(--sell) 12%,transparent);
+  border-color:color-mix(in srgb,var(--sell) 30%,transparent)}
+.hf-tag.split{color:var(--own);background:var(--own-soft);border-color:color-mix(in srgb,var(--own) 32%,transparent)}
+.hf-tag.flat{color:var(--muted);background:var(--glass)}
+.kd-hf-box{padding:.55rem .72rem;margin-bottom:.4rem;border-radius:10px;background:var(--glass);
+  border:1px solid var(--border);font-size:.82rem;line-height:1.55;color:var(--ink)}
+.kd-hf-head{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-bottom:.25rem}
+.kd-hf-head a{margin-left:auto;font-size:.72rem;color:var(--accent);text-decoration:none;font-weight:600}
+.kd-hf-head a:hover{text-decoration:underline}
 .kd-foot{margin-top:auto;padding-top:.4rem;font-size:.7rem;color:var(--muted)}
 @media (max-width:700px){
   .kd{top:auto;left:0;width:100vw;height:90vh;padding:.9rem .9rem 1.1rem;border-left:none;border-top:1px solid var(--border);
@@ -796,6 +814,9 @@ const ICONS = {
   yt:
     '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>' +
     '<path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  council:
+    '<path d="M12 3v18"/><path d="M5 7h14"/><path d="m5 7-2 7a3 3 0 0 0 6 0l-2-7"/>' +
+    '<path d="m19 7-2 7a3 3 0 0 0 6 0l-2-7"/>',
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
 };
@@ -818,6 +839,7 @@ const YT_PAGES = [
 const NAV = [
   { key: "us", href: "/", label: "美股 Insider", icon: "us" },
   { key: "cn", href: "/cn", label: "A股 Insider", icon: "cn" },
+  { key: "council", href: "/council", label: "AI 投委会", icon: "council" },
   { key: "yt", href: "/yt", label: "博主汇总", icon: "yt", sub: YT_PAGES },
 ];
 
@@ -875,7 +897,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=6" defer></script>
+<script src="/chart.js?v=7" defer></script>
 <script src="/ratings.js?v=1" defer></script>
 </body></html>`;
 }
@@ -1187,7 +1209,7 @@ export function parseFilters(url) {
 // each request into a cache miss that reaches D1 (and, for /api/chart, Yahoo).
 const CACHE_PARAMS = [
   "ticker", "insider", "code", "min_value", "min_market_cap", "limit",
-  "date", "channel", "stance", "q", "range", "symbol",
+  "date", "channel", "stance", "q", "range", "symbol", "market", "verdict",
 ];
 
 // The cache key for a request: path plus the known, non-empty params in a fixed

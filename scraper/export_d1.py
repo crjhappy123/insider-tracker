@@ -57,6 +57,11 @@ YT_MACRO_COLUMNS = [
     "report_date", "stance", "headline", "content", "video_count", "model",
     "created_at",
 ]
+HF_COUNCIL_COLUMNS = [
+    "symbol", "market", "company_name", "as_of_date", "consensus", "confidence",
+    "bull_count", "bear_count", "neutral_count", "verdict", "agents", "metrics",
+    "model", "created_at",
+]
 
 # table -> (columns, insert verb)
 TABLES = {
@@ -73,6 +78,7 @@ TABLES = {
     "cn_kline": (CN_KLINE_COLUMNS, "INSERT OR REPLACE"),
     "yt_videos": (YT_VIDEO_COLUMNS, "INSERT OR REPLACE"),
     "yt_macro_reports": (YT_MACRO_COLUMNS, "INSERT OR REPLACE"),
+    "hf_council": (HF_COUNCIL_COLUMNS, "INSERT OR REPLACE"),
 }
 # Tables whose rows are date-windowed by `--since`: filter column -> ORDER BY.
 # ai_scores filters on when the score was written, so a run pushes only its own.

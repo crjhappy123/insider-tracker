@@ -283,3 +283,24 @@ class CnLeaderboard(Base):
     total_value: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     price_updated_at: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class HfCouncil(Base):
+    """Parallel AI Hedge Fund Council review (5 investor personas + PM verdict)."""
+
+    __tablename__ = "hf_council"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    market: Mapped[str] = mapped_column(String(4), primary_key=True)  # "us" | "cn"
+    company_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    as_of_date: Mapped[str] = mapped_column(String(10), index=True)
+    consensus: Mapped[str] = mapped_column(String(8))  # 看多 / 看空 / 中性 / 分歧
+    confidence: Mapped[int] = mapped_column(Integer, index=True)
+    bull_count: Mapped[int] = mapped_column(Integer, default=0)
+    bear_count: Mapped[int] = mapped_column(Integer, default=0)
+    neutral_count: Mapped[int] = mapped_column(Integer, default=0)
+    verdict: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    agents: Mapped[str] = mapped_column(String)  # JSON array
+    metrics: Mapped[Optional[str]] = mapped_column(String, nullable=True)  # JSON object
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

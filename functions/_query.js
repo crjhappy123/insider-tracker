@@ -2,6 +2,7 @@
 // Presentation shared with the A-share page lives in _shared.js; this module owns
 // the US SQL and USD formatting.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
+import { councilBadge } from "./_council.js";
 import {
   aiCell,
   esc,
@@ -256,7 +257,7 @@ function latestDay(rows) {
 }
 
 // Render the full HTML page.
-export function renderPage(rows, f, report, boards) {
+export function renderPage(rows, f, report, boards, council = {}) {
   const latest = latestDay(rows);
   const maxVal = rows.reduce((m, r) => Math.max(m, Number(r.value) || 0), 0);
 
@@ -279,7 +280,7 @@ export function renderPage(rows, f, report, boards) {
             <td class="co">${esc(r.company_name)}</td>
             <td class="n ic" data-v="${r.insider_count ?? 0}">${num(r.insider_count)}</td>
             <td class="n bc" data-v="${r.buy_count ?? 0}">${num(r.buy_count)}</td>
-            <td class="aic" data-v="${r.ai_score ?? -1}">${aiCell(r)}</td>
+            <td class="aic" data-v="${r.ai_score ?? -1}">${aiCell(r)}${councilBadge(council[String(r.ticker || "").toUpperCase()], r.ticker || "")}</td>
             <td class="n px" data-v="${r.avg_price ?? -1}">${r.avg_price != null ? "$" + Number(r.avg_price).toFixed(2) : ""}</td>
             <td class="n qty" data-v="${r.shares ?? -1}">${num(r.shares)}</td>
             <td class="n val" data-v="${r.value ?? -1}" style="--bar:${bar}%">${r.value != null ? money(r.value) : ""}</td>

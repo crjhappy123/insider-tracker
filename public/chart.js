@@ -494,6 +494,22 @@
             "<b>" + money(r.value, m) + "</b></div>";
         }).join("") + "</section>";
     }
+    if (data.council && data.council.consensus) {
+      var hf = data.council;
+      var hcls = hf.consensus === "看多" ? "bull" : hf.consensus === "看空" ? "bear" : hf.consensus === "分歧" ? "split" : "flat";
+      html += '<section class="kd-sec"><h4>AI 投委会<span>' + esc(hf.date || "") + " · " +
+        esc(hf.bull) + "多 " + esc(hf.bear) + "空" + (hf.neutral ? " " + esc(hf.neutral) + "中" : "") +
+        " · 置信度 " + esc(hf.confidence) + "%</span></h4>" +
+        '<div class="kd-hf-box"><div class="kd-hf-head"><span class="kd-st ' + hcls + '">' + esc(hf.consensus) +
+        '</span><a href="/council?q=' + encodeURIComponent(data.symbol) + '">去投委会查看完整财报 ↗</a></div>' +
+        (hf.verdict ? "<div>" + esc(hf.verdict) + "</div>" : "") + "</div>" +
+        (hf.agents || []).map(function (a) {
+          var ac = a.signal === "看多" ? "bull" : a.signal === "看空" ? "bear" : "flat";
+          return '<div class="kd-row"><strong>' + esc(a.name || a.id) + "</strong>" +
+            '<span class="kd-st ' + ac + '">' + esc(a.signal) + " " + esc(a.confidence) + "%</span>" +
+            (a.reasoning ? '<span class="kd-why">' + esc(a.reasoning) + "</span>" : "") + "</div>";
+        }).join("") + "</section>";
+    }
     if (data.board && data.board.date) {
       var b = data.board;
       html += '<section class="kd-sec"><h4>AI 榜单</h4><div class="kd-row">首次入榜 ' + esc(b.date) +

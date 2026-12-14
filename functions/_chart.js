@@ -117,7 +117,7 @@ async function rows(db, sql, ...binds) {
 // every video; the date range then uses ix_yt_publish_date.
 export async function queryEvents(db, { symbol, market }) {
   const cn = market === "cn";
-  const [insider, board, videos] = await Promise.all([
+  const [insider, board, videos, councilRows] = await Promise.all([
     rows(
       db,
       cn
@@ -139,6 +139,13 @@ export async function queryEvents(db, { symbol, market }) {
         "WHERE stance IS NOT NULL AND stocks LIKE ? AND publish_date >= date('now', ?) ORDER BY +published_at",
       `%"${symbol}"%`,
       `-${CALL_DAYS} days`
+    ),
+    rows(
+      db,
+      "SELECT as_of_date, consensus, confidence, bull_count, bear_count, neutral_count, verdict, agents, company_name " +
+        "FROM hf_council WHERE symbol = ? AND market = ? LIMIT 1",
+      symbol,
+      market
     ),
   ]);
   const calls = [];
@@ -163,14 +170,36 @@ export async function queryEvents(db, { symbol, market }) {
       });
     }
   }
+  let council = null;
+  if (councilRows[0]) {
+    const cr = councilRows[0];
+    let agents = [];
+    try {
+      agents = JSON.parse(cr.agents || "[]");
+    } catch {
+      agents = [];
+    }
+    council = {
+      date: cr.as_of_date,
+      consensus: cr.consensus,
+      confidence: cr.confidence,
+      bull: cr.bull_count,
+      bear: cr.bear_count,
+      neutral: cr.neutral_count,
+      verdict: cr.verdict || "",
+      agents: Array.isArray(agents) ? agents : [],
+    };
+  }
   const strip = ({ company_name, ...r }) => r;
   return {
     insider: insider.map(strip),
     board: board[0] ? strip(board[0]) : null,
     calls,
+    council,
     company:
       (insider[0] && insider[0].company_name) ||
       (board[0] && board[0].company_name) ||
+      (councilRows[0] && councilRows[0].company_name) ||
       (calls[0] && calls[0].name) ||
       null,
   };
@@ -196,7 +225,7 @@ async function storedBars(db, symbol) {
 
 export async function buildChart(db, sym) {
   const [bars, events] = await Promise.all([
-    (sym.market === "cn" && (await storedBars(db, sym.symbol))) || fetchBars(sym),
+    (async () => (sym.market === "cn" && (await storedBars(db, sym.symbol))) || fetchBars(sym))(),
     queryEvents(db, sym),
   ]);
   return {
@@ -210,5 +239,6 @@ export async function buildChart(db, sym) {
     insider: events.insider,
     board: events.board,
     calls: events.calls,
+    council: events.council,
   };
 }

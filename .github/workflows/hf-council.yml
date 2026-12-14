@@ -1,0 +1,64 @@
+name: AI Hedge Fund Council → D1
+
+on:
+  schedule:
+    # Once daily after both A-share (09:37 UTC) and US (13:07 UTC) ingests.
+    # Odd minute off the hour to avoid GitHub cron queues.
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "Optional space-separated tickers/codes (e.g. NVDA 600519). Empty = auto Top 15."
+        required: false
+
+concurrency:
+  group: hf-council
+  cancel-in-progress: false
+
+jobs:
+  council:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python deps
+        run: pip install -r requirements.txt
+
+      - name: Ensure D1 schema
+        run: bash .github/scripts/d1.sh execute insider --remote --file=schema.sql
+
+      # Pull only the tables the council reads (keeps export small and fast).
+      - name: Pull focus data from D1
+        run: |
+          for t in transactions companies ai_scores cn_transactions cn_companies cn_ai_scores cn_kline hf_council; do
+            bash .github/scripts/d1.sh export insider --remote --no-schema --table=$t --output=hf_$t.sql || : > hf_$t.sql
+          done
+          python -m scraper.load_dump schema.sql hf_transactions.sql hf_companies.sql hf_ai_scores.sql hf_cn_transactions.sql hf_cn_companies.sql hf_cn_ai_scores.sql hf_cn_kline.sql hf_hf_council.sql
+
+      - name: Run AI Hedge Fund Council
+        env:
+          EDGAR_USER_AGENT: ${{ secrets.EDGAR_USER_AGENT }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          HF_SYMBOLS: ${{ github.event.inputs.symbols }}
+        run: |
+          if [ -n "$HF_SYMBOLS" ]; then
+            # Word-split space-separated symbols safely without eval.
+            read -ra SYMS <<< "$HF_SYMBOLS"
+            python -m scraper.hf_council "${SYMS[@]}"
+          else
+            python -m scraper.hf_council
+          fi
+
+      - name: Push council reviews to D1
+        if: ${{ !cancelled() }}
+        run: |
+          python -m scraper.export_d1 --table hf_council > hf_council.sql
+          [ -s hf_council.sql ] && bash .github/scripts/d1.sh execute insider --remote --file=hf_council.sql || echo "no council rows to push"

@@ -221,3 +221,26 @@ CREATE TABLE IF NOT EXISTS owner_ratings (
   stars      INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
   updated_at TEXT NOT NULL                -- YYYY-MM-DD
 );
+
+-- Parallel AI Hedge Fund Council (inspired by virattt/ai-hedge-fund): 5 investor
+-- personas + Portfolio Manager verdict per focus stock, backed by deterministic
+-- SEC XBRL / Eastmoney financials. Independent of ai_scores / cn_ai_scores.
+CREATE TABLE IF NOT EXISTS hf_council (
+  symbol        TEXT NOT NULL,            -- US ticker or 6-digit A股 code
+  market        TEXT NOT NULL,            -- 'us' | 'cn'
+  company_name  TEXT,
+  as_of_date    TEXT NOT NULL,            -- YYYY-MM-DD
+  consensus     TEXT NOT NULL,            -- 看多 / 看空 / 中性 / 分歧
+  confidence    INTEGER NOT NULL,         -- 0-100 PM confidence
+  bull_count    INTEGER NOT NULL DEFAULT 0,
+  bear_count    INTEGER NOT NULL DEFAULT 0,
+  neutral_count INTEGER NOT NULL DEFAULT 0,
+  verdict       TEXT,                     -- PM one-line final decision
+  agents        TEXT NOT NULL,            -- JSON: [{id, name, role, signal, confidence, reasoning}]
+  metrics       TEXT,                     -- JSON: deterministic financial & technical snapshot
+  model         TEXT,
+  created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (symbol, market)
+);
+CREATE INDEX IF NOT EXISTS ix_hf_council_date ON hf_council(as_of_date);
+CREATE INDEX IF NOT EXISTS ix_hf_council_conf ON hf_council(confidence);
