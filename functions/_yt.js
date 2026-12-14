@@ -148,6 +148,29 @@ td.why{white-space:normal;min-width:18rem;line-height:1.6;color:var(--ink2)}
   font-family:var(--font-mono);font-weight:800}
 .ht-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;opacity:.9}
 .ht-meta{max-width:100%;overflow:hidden;white-space:nowrap;font-size:11px;opacity:.85}
+/* Rich frosted hover card for treemap tiles */
+.ht-tip{position:fixed;z-index:55;pointer-events:none;min-width:230px;max-width:310px;padding:.75rem .9rem;
+  border-radius:13px;background:var(--surface-glass);backdrop-filter:blur(18px) saturate(170%);
+  -webkit-backdrop-filter:blur(18px) saturate(170%);border:1px solid var(--border);
+  box-shadow:var(--card-rim),0 16px 40px rgba(0,0,0,.28);color:var(--ink);font-size:.8rem;
+  opacity:0;transition:opacity .12s}
+.ht-tip.show{opacity:1}
+.ht-tip-h{display:flex;align-items:baseline;gap:.45rem;flex-wrap:wrap;margin-bottom:.42rem}
+.ht-tip-h b{font-family:var(--font-mono);font-size:.98rem;font-weight:800}
+.ht-tip-h span{font-size:.75rem;color:var(--muted)}
+.ht-tip-sc{margin-left:auto;padding:.06rem .4rem;border-radius:6px;font-family:var(--font-mono);font-size:.72rem;
+  font-weight:700;color:var(--accent);background:var(--accent-soft)}
+.ht-tip-bar{display:flex;gap:2px;height:6px;border-radius:999px;overflow:hidden;margin-bottom:.35rem}
+.ht-tip-bar i{display:block;height:100%}
+.ht-tip-bar .b{background:var(--buy)}
+.ht-tip-bar .f{background:var(--muted);opacity:.45}
+.ht-tip-bar .s{background:var(--sell)}
+.ht-tip-t{font-size:.72rem;color:var(--muted);margin-bottom:.45rem;font-variant-numeric:tabular-nums}
+.ht-tip-c{display:flex;flex-direction:column;gap:.25rem;padding-top:.4rem;border-top:1px solid var(--border)}
+.ht-tip-r{display:flex;align-items:baseline;gap:.4rem;font-size:.76rem;line-height:1.4}
+.ht-tip-r b{font-weight:600;color:var(--ink)}
+.ht-tip-r .p{margin-left:auto;font-family:var(--font-mono);font-size:.72rem;font-weight:700;color:var(--accent)}
+.ht-tip-m{font-size:.7rem;color:var(--muted);margin-top:.15rem}
 .heat-legend{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin-bottom:1.2rem;font-size:.76rem;color:var(--muted)}
 .heat-legend span{display:inline-flex;align-items:center;gap:.35rem}
 .heat-legend i{width:.8rem;height:.8rem;border-radius:3px}
@@ -665,8 +688,18 @@ function heatTile(st, r, W, H, boxPx) {
     tally + (st.avgScore != null ? ` · 平均 Score ${st.avgScore}` : ""),
     ...st.calls.map((c) => `${c.channel}：${c.stance}${c.price_note ? `（${c.price_note}）` : ""}`),
   ].join("\n");
+  const tip = {
+    l: st.label,
+    n: named ? st.name : "",
+    b: st.bull,
+    s: st.bear,
+    f: st.flat,
+    sc: st.avgScore,
+    c: st.calls.slice(0, 6).map((x) => [x.channel, x.stance, x.price_note || ""]),
+    more: Math.max(0, st.calls.length - 6),
+  };
   return `<a class="ht${strong ? " strong" : ""}" href="${esc(href("/yt", { date: st.latest, q: st.label }))}"
-    style="${pos};background:${bg}" title="${esc(title)}">
+    style="${pos};background:${bg}" aria-label="${esc(title)}" data-tip="${esc(JSON.stringify(tip))}">
     ${showLabel ? `<span class="ht-tk" style="font-size:${fs}px">${esc(st.label)}</span>` : ""}${
       showName ? `<span class="ht-name">${esc(st.name)}</span>` : ""
     }${showMeta ? `<span class="ht-meta">${esc(meta)}</span>` : ""}</a>`;
@@ -735,6 +768,62 @@ export function renderHeatPage({ f, dates, sel, start, videos }) {
 </div>
 <section class="card board"><h3>博主推荐榜<span class="board-range">${esc(range)}</span></h3>
   ${sides || `<div class="empty">这段时间没有博主明确看多或看空个股。</div>`}
-</section>`;
+</section>
+<script>
+(function(){
+  if(matchMedia('(pointer:coarse)').matches)return;
+  var tip=document.createElement('div'); tip.className='ht-tip'; tip.setAttribute('aria-hidden','true');
+  document.body.appendChild(tip);
+  var cur=null, SC={'看多':'bull','看空':'bear','中性':'flat'};
+  function fill(d){
+    tip.innerHTML='';
+    var h=document.createElement('div'); h.className='ht-tip-h';
+    var b=document.createElement('b'); b.textContent=d.l; h.appendChild(b);
+    if(d.n){ var n=document.createElement('span'); n.textContent=d.n; h.appendChild(n); }
+    if(d.sc!=null){ var sc=document.createElement('span'); sc.className='ht-tip-sc'; sc.textContent=d.sc+'分'; h.appendChild(sc); }
+    tip.appendChild(h);
+    var bar=document.createElement('div'); bar.className='ht-tip-bar';
+    [['b',d.b],['f',d.f],['s',d.s]].forEach(function(p){
+      if(!p[1])return; var i=document.createElement('i'); i.className=p[0]; i.style.flex=p[1]; bar.appendChild(i);
+    });
+    tip.appendChild(bar);
+    var t=document.createElement('div'); t.className='ht-tip-t';
+    t.textContent='看多 '+d.b+' · 看空 '+d.s+(d.f?' · 中性 '+d.f:'');
+    tip.appendChild(t);
+    if(d.c&&d.c.length){
+      var list=document.createElement('div'); list.className='ht-tip-c';
+      d.c.forEach(function(row){
+        var r=document.createElement('div'); r.className='ht-tip-r';
+        var st=document.createElement('span'); st.className='stance '+(SC[row[1]]||'flat'); st.textContent=row[1];
+        var ch=document.createElement('b'); ch.textContent=row[0];
+        r.appendChild(st); r.appendChild(ch);
+        if(row[2]){ var pn=document.createElement('span'); pn.className='p'; pn.textContent=row[2]; r.appendChild(pn); }
+        list.appendChild(r);
+      });
+      if(d.more){ var m=document.createElement('div'); m.className='ht-tip-m'; m.textContent='另有 '+d.more+' 位博主表态…'; list.appendChild(m); }
+      tip.appendChild(list);
+    }
+  }
+  function place(e){
+    var pad=14, w=tip.offsetWidth||260, h=tip.offsetHeight||140;
+    var x=e.clientX+pad, y=e.clientY+pad;
+    if(x+w>innerWidth-10)x=Math.max(10,e.clientX-w-pad);
+    if(y+h>innerHeight-10)y=Math.max(10,e.clientY-h-pad);
+    tip.style.left=x+'px'; tip.style.top=y+'px';
+  }
+  document.addEventListener('mouseover',function(e){
+    var el=e.target.closest('.ht[data-tip]');
+    if(!el){ if(cur){ cur=null; tip.classList.remove('show'); } return; }
+    if(el!==cur){
+      cur=el;
+      try{ fill(JSON.parse(el.getAttribute('data-tip'))); }catch(err){ return; }
+      tip.classList.add('show');
+    }
+    place(e);
+  });
+  document.addEventListener('mousemove',function(e){ if(cur)place(e); });
+  document.addEventListener('scroll',function(){ if(cur){ cur=null; tip.classList.remove('show'); } },{passive:true});
+})();
+</script>`;
   return page("yt-heat", "热力图", body);
 }

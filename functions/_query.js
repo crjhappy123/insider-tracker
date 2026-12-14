@@ -9,6 +9,7 @@ import {
   mcapTier,
   num,
   renderBoards,
+  renderKpis,
   renderReport,
   renderShell,
 } from "./_shared.js";
@@ -243,6 +244,10 @@ const LABELS = {
   colNow: "现价",
   colGain: "涨幅",
   colBought: "买入额",
+  kpiTotal: "近 7 日买入总额",
+  kpiTop: "最大单家买入",
+  kpiAi: "最高 AI 评分",
+  kpiCluster: "最密集买入",
 };
 
 // Newest data day among the rows, for the page subtitle.
@@ -298,6 +303,8 @@ export function renderPage(rows, f, report, boards) {
   <h1>美股 Insider</h1>
   <span class="tag">SEC Form 4 披露的公开市场买入${latest ? `，数据截至 ${esc(latest)}` : ""}</span>
 </div>
+
+${renderKpis(rows, FMT, LABELS)}
 
 ${reportCard}
 

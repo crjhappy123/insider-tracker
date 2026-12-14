@@ -129,8 +129,8 @@
       RANGES.map(function (r) {
         return '<button type="button" data-bars="' + r[1] + '">' + r[0] + "</button>";
       }).join("") +
-      '</div><div class="kd-legend"></div></div>' +
-      '<div class="kd-chart"></div>' +
+      "</div></div>" +
+      '<div class="kd-chart"><div class="kd-canvas"></div><div class="kd-hud"></div></div>' +
       '<div class="kd-keys"></div>' +
       '<div class="kd-events"></div>' +
       '<div class="kd-foot"></div>' +
@@ -199,7 +199,8 @@
 
   function message(text) {
     destroyChart();
-    $(".kd-chart").innerHTML = '<div class="kd-msg">' + text + "</div>";
+    $(".kd-canvas").innerHTML = '<div class="kd-msg">' + text + "</div>";
+    $(".kd-hud").innerHTML = "";
   }
 
   // ---------- open / close ----------
@@ -217,7 +218,7 @@
     var market = CN_RE.test(sym) ? "cn" : "us";
     setHeader(sym, market, "");
     $(".kd-quote").innerHTML = "";
-    $(".kd-legend").textContent = "";
+    $(".kd-hud").innerHTML = "";
     $(".kd-keys").innerHTML = "";
     $(".kd-events").innerHTML = "";
     $(".kd-foot").textContent = "";
@@ -321,7 +322,7 @@
     var LC = window.LightweightCharts;
     var bars = data.bars;
     destroyChart();
-    var el = $(".kd-chart");
+    var el = $(".kd-canvas");
     el.innerHTML = "";
     var grid = cssVar("--border");
     chart = LC.createChart(el, {
@@ -333,7 +334,7 @@
         fontSize: 11,
       },
       grid: { vertLines: { color: alpha(grid, 0.6) }, horzLines: { color: alpha(grid, 0.6) } },
-      rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.08, bottom: 0.26 } },
+      rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.15, bottom: 0.26 } },
       timeScale: { borderColor: grid, rightOffset: 4, minBarSpacing: 1 },
       crosshair: { mode: LC.CrosshairMode.Normal },
       localization: { locale: "zh-CN", dateFormat: "yyyy-MM-dd" },
@@ -385,15 +386,19 @@
     bars.forEach(function (b, i) {
       index[b[0]] = i;
     });
-    var legend = $(".kd-legend");
+    var hud = $(".kd-hud");
     function showBar(i) {
       var b = bars[i];
       var p = i > 0 ? bars[i - 1][4] : b[1];
       var chg = p ? (b[4] / p - 1) * 100 : 0;
-      legend.innerHTML =
-        esc(b[0]) + " 开 " + px(b[1]) + " 高 " + px(b[2]) + " 低 " + px(b[3]) + " 收 " + px(b[4]) +
-        ' <span style="color:' + (chg >= 0 ? c.up : c.down) + '">' + (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%</span>" +
-        " 量 " + compact(b[5]);
+      hud.innerHTML =
+        "<span>" + esc(b[0]) + "</span>" +
+        "<span>开 " + px(b[1]) + "</span>" +
+        "<span>高 " + px(b[2]) + "</span>" +
+        "<span>低 " + px(b[3]) + "</span>" +
+        "<span>收 " + px(b[4]) + "</span>" +
+        '<span style="color:' + (chg >= 0 ? c.up : c.down) + ';font-weight:700">' + (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%</span>" +
+        "<span>量 " + compact(b[5]) + "</span>";
     }
     showBar(bars.length - 1);
     chart.subscribeCrosshairMove(function (param) {

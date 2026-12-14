@@ -151,6 +151,130 @@ export const PAGE_SCRIPT = `<script>
     window.addEventListener('pageshow',reset); // back from the next page (bfcache)
   })();
 
+  // Command palette (Cmd+K / Ctrl+K / "/"): jump to any ticker's K-line or section.
+  (function(){
+    var root=null, inp=null, list=null, items=[], active=0, pageStocks=[];
+    var CN_RE=/^\\d{6}$/, US_RE=/^[A-Z][A-Z0-9.\\-]{0,9}$/;
+    var PAGES=[
+      {kind:'nav',title:'美股 Insider',sub:'SEC Form 4 内部人买入',tag:'页面',href:'/'},
+      {kind:'nav',title:'A股 Insider',sub:'董监高二级市场增持',tag:'页面',href:'/cn'},
+      {kind:'nav',title:'博主 · 个股观点',sub:'财经 YouTuber 个股表态与 Score',tag:'页面',href:'/yt'},
+      {kind:'nav',title:'博主 · 宏观报告',sub:'每日 AI 宏观情绪汇总',tag:'页面',href:'/yt/macro'},
+      {kind:'nav',title:'博主 · 热力图',sub:'个股多空热力分布与推荐榜',tag:'页面',href:'/yt/heatmap'},
+      {kind:'theme',title:'切换深浅色主题',sub:'Light / Dark',tag:'操作'}
+    ];
+    function normSym(raw){
+      var s=String(raw||'').trim().toUpperCase().replace(/^(NYSE|NASDAQ|AMEX|NYSEARCA|BATS|ARCA):/,'');
+      return CN_RE.test(s)||US_RE.test(s)?s:null;
+    }
+    function collectStocks(){
+      var seen={}, out=[];
+      [].forEach.call(document.querySelectorAll('.ticker'),function(el){
+        var sym=normSym(el.getAttribute('data-copy')||el.textContent);
+        if(!sym||seen[sym])return;
+        seen[sym]=1;
+        var row=el.closest('tr,.lb-row,.pick,.rec,.kpi');
+        var co=row&&row.querySelector('.co,.lb-co,.pick-co,.stk-name,.rec-name,.kpi-co');
+        var name=co?(co.textContent||'').trim():'';
+        out.push({kind:'stock',sym:sym,title:sym,sub:name,tag:'日K'});
+      });
+      return out;
+    }
+    function openChart(sym){
+      if(window.RudyChart&&window.RudyChart.open(sym))return;
+      location.hash='#k='+encodeURIComponent(sym);
+    }
+    function run(it){
+      close();
+      if(!it)return;
+      if(it.kind==='stock')openChart(it.sym);
+      else if(it.kind==='nav')location.href=it.href;
+      else if(it.kind==='theme'){ var tb=document.getElementById('themeBtn'); if(tb)tb.click(); }
+    }
+    function paint(){
+      list.innerHTML='';
+      if(!items.length){
+        var em=document.createElement('div'); em.className='cmd-empty';
+        em.textContent='输入任意美股代码（如 NVDA）或 6 位 A 股代码（如 600519）直接看日 K';
+        list.appendChild(em); return;
+      }
+      items.forEach(function(it,i){
+        var b=document.createElement('button');
+        b.type='button'; b.className='cmd-item'+(i===active?' on':'');
+        var left=document.createElement('span'); left.className='cmd-l';
+        var t=document.createElement('b'); t.textContent=it.title;
+        left.appendChild(t);
+        if(it.sub){ var s=document.createElement('small'); s.textContent=it.sub; left.appendChild(s); }
+        var tag=document.createElement('span'); tag.className='cmd-tag '+(it.kind==='stock'?'k':'');
+        tag.textContent=it.tag;
+        b.appendChild(left); b.appendChild(tag);
+        b.addEventListener('mouseenter',function(){ active=i; syncActive(); });
+        b.addEventListener('click',function(){ run(it); });
+        list.appendChild(b);
+      });
+    }
+    function syncActive(){
+      [].forEach.call(list.children,function(el,i){
+        el.classList.toggle('on',i===active);
+        if(i===active&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});
+      });
+    }
+    function filter(){
+      var raw=(inp.value||'').trim(), q=raw.toLowerCase(), out=[], seen={};
+      var direct=normSym(raw);
+      if(direct){
+        seen[direct]=1;
+        out.push({kind:'stock',sym:direct,title:'查看 '+direct+' 日K线',sub:'直接打开 K 线抽屉与本站信号',tag:'日K'});
+      }
+      var matched=pageStocks.filter(function(s){
+        return !q||(s.sym+' '+s.sub).toLowerCase().indexOf(q)>=0;
+      });
+      matched.slice(0,q?6:4).forEach(function(s){
+        if(!seen[s.sym]){ seen[s.sym]=1; out.push(s); }
+      });
+      PAGES.forEach(function(p){
+        if(!q||(p.title+' '+p.sub+' '+(p.href||'')).toLowerCase().indexOf(q)>=0)out.push(p);
+      });
+      items=out; active=0; paint();
+    }
+    function build(){
+      root=document.createElement('div'); root.className='cmd-root'; root.hidden=true;
+      root.innerHTML='<div class="cmd-backdrop" data-cmd-close></div>'+
+        '<div class="cmd-box" role="dialog" aria-modal="true" aria-label="快捷命令面板">'+
+        '<div class="cmd-head"><input class="cmd-in" type="text" placeholder="输入股票代码直接看日 K（如 NVDA / 600519），或搜索页面…" autocomplete="off" spellcheck="false"><kbd>ESC</kbd></div>'+
+        '<div class="cmd-list"></div>'+
+        '<div class="cmd-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>任意代码直达日K</span></div></div>';
+      document.body.appendChild(root);
+      inp=root.querySelector('.cmd-in'); list=root.querySelector('.cmd-list');
+      root.addEventListener('click',function(e){ if(e.target.closest('[data-cmd-close]'))close(); });
+      inp.addEventListener('input',filter);
+      inp.addEventListener('keydown',function(e){
+        if(e.key==='ArrowDown'){ e.preventDefault(); if(items.length){ active=(active+1)%items.length; syncActive(); } }
+        else if(e.key==='ArrowUp'){ e.preventDefault(); if(items.length){ active=(active-1+items.length)%items.length; syncActive(); } }
+        else if(e.key==='Enter'){ e.preventDefault(); run(items[active]); }
+        else if(e.key==='Escape'){ e.preventDefault(); close(); }
+      });
+    }
+    function open(){
+      if(!root)build();
+      pageStocks=collectStocks();
+      root.hidden=false; inp.value=''; filter();
+      setTimeout(function(){ inp.focus(); },0);
+    }
+    function close(){ if(root)root.hidden=true; }
+    var btn=document.getElementById('cmdBtn');
+    if(btn)btn.addEventListener('click',open);
+    document.addEventListener('keydown',function(e){
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); root&&!root.hidden?close():open(); return; }
+      if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!(root&&!root.hidden)){
+        var tag=(e.target&&e.target.tagName)||'';
+        if(tag!=='INPUT'&&tag!=='TEXTAREA'&&tag!=='SELECT'&&!(e.target&&e.target.isContentEditable)){
+          e.preventDefault(); open();
+        }
+      }
+    });
+  })();
+
   var tbody=document.querySelector('table tbody');
   if(!tbody)return;
 
@@ -211,7 +335,7 @@ const LIGHT = `color-scheme:light;
   --border:#e4e7f0; --zebra:rgba(15,23,42,.022);
   --buy:#15803d; --sell:#dc2626; --accent:#2f5bea; --accent-soft:rgba(47,91,234,.09);
   --own:#b45309; --own-soft:rgba(217,119,6,.12);
-  --depth:rgba(21,128,61,.12);
+  --depth:rgba(21,128,61,.17);
   --card-rim:inset 0 1px 0 rgba(255,255,255,.85);
   --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.045);`;
 const DARK = `color-scheme:dark;
@@ -222,7 +346,7 @@ const DARK = `color-scheme:dark;
   --border:rgba(255,255,255,.085); --zebra:rgba(255,255,255,.024);
   --buy:#34d399; --sell:#f87171; --accent:#6d95ff; --accent-soft:rgba(109,149,255,.15);
   --own:#fbbf24; --own-soft:rgba(251,191,36,.15);
-  --depth:rgba(52,211,153,.15);
+  --depth:rgba(52,211,153,.22);
   --card-rim:inset 0 1px 0 rgba(255,255,255,.065);
   --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.28);`;
 
@@ -252,7 +376,61 @@ body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(
 .brand-mark{width:32px;height:32px;flex:none;border-radius:10px;display:grid;place-items:center;color:#fff;
   background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 72%,#8b5cf6));
   box-shadow:0 2px 10px color-mix(in srgb,var(--accent) 32%,transparent)}
-.top-right{margin-left:auto;display:flex;align-items:center;gap:.75rem}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:.6rem}
+.cmd-trigger{display:inline-flex;align-items:center;gap:.45rem;height:34px;padding:0 .65rem 0 .7rem;
+  border-radius:999px;font-size:.78rem;font-weight:500;color:var(--muted);background:var(--glass);
+  border:1px solid var(--border);cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.cmd-trigger:hover{color:var(--ink);border-color:color-mix(in srgb,var(--accent) 45%,var(--border));
+  background:var(--accent-soft);filter:none}
+.cmd-trigger kbd{padding:.06rem .35rem;border-radius:5px;font-family:var(--font-mono);font-size:.66rem;
+  color:var(--muted);background:var(--surface);border:1px solid var(--border)}
+@media (max-width:720px){.cmd-trigger span,.cmd-trigger kbd{display:none}.cmd-trigger{width:34px;padding:0;justify-content:center}}
+/* ---- Command palette (Cmd+K / "/") ---- */
+.cmd-root[hidden]{display:none}
+.cmd-backdrop{position:fixed;inset:0;z-index:70;background:rgba(8,10,16,.52);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:kd-fade .12s ease-out}
+.cmd-box{position:fixed;z-index:71;top:min(14vh,120px);left:50%;transform:translateX(-50%);
+  width:min(540px,calc(100vw - 1.5rem));background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;box-shadow:var(--card-rim),0 24px 64px rgba(0,0,0,.34);overflow:hidden;
+  animation:cmd-pop .14s ease-out}
+@keyframes cmd-pop{from{opacity:0;transform:translate(-50%,-6px) scale(.985)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+.cmd-head{display:flex;align-items:center;gap:.6rem;padding:.75rem .95rem;border-bottom:1px solid var(--border)}
+.cmd-in{flex:1;min-width:0;padding:.2rem 0;border:none;background:transparent;font-size:.95rem;color:var(--ink)}
+.cmd-in:focus{outline:none;box-shadow:none}
+.cmd-head kbd{padding:.12rem .4rem;border-radius:6px;font-family:var(--font-mono);font-size:.68rem;
+  color:var(--muted);background:var(--glass);border:1px solid var(--border)}
+.cmd-list{max-height:min(56vh,360px);overflow-y:auto;padding:.45rem}
+.cmd-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.7rem;
+  padding:.58rem .75rem;border:none;border-radius:10px;background:transparent;color:var(--ink);
+  text-align:left;cursor:pointer;font-weight:500;transition:background .1s}
+.cmd-item:hover,.cmd-item.on{background:var(--accent-soft);filter:none}
+.cmd-l{display:flex;align-items:baseline;gap:.55rem;min-width:0;overflow:hidden}
+.cmd-l b{font-family:var(--font-mono);font-size:.88rem;font-weight:700;white-space:nowrap}
+.cmd-l small{font-size:.76rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-tag{flex:none;padding:.1rem .42rem;border-radius:6px;font-size:.68rem;font-weight:600;
+  color:var(--muted);background:var(--glass);border:1px solid var(--border)}
+.cmd-tag.k{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
+.cmd-empty{padding:1.4rem 1rem;text-align:center;font-size:.82rem;color:var(--muted)}
+.cmd-foot{display:flex;gap:1rem;padding:.48rem .95rem;border-top:1px solid var(--border);
+  font-size:.7rem;color:var(--muted);background:var(--glass)}
+/* ---- Hero Bento KPI Strip ---- */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem;margin:0 0 1rem}
+@media (max-width:1040px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.kpis{grid-template-columns:1fr}}
+.kpi{position:relative;overflow:hidden;padding:.95rem 1.1rem;display:flex;flex-direction:column;gap:.28rem;
+  transition:transform .16s,border-color .16s}
+.kpi:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 36%,var(--border))}
+.kpi.kpi-buy{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--buy) 16%,transparent),transparent 72%),var(--surface)}
+.kpi.kpi-top{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 72%),var(--surface)}
+.kpi.kpi-ai{background:radial-gradient(280px 120px at 0% 0%,rgba(168,85,247,.16),transparent 72%),var(--surface)}
+.kpi.kpi-cluster{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--own) 16%,transparent),transparent 72%),var(--surface)}
+.kpi-k{font-size:.72rem;font-weight:600;color:var(--muted);letter-spacing:.01em}
+.kpi-v{display:flex;align-items:baseline;gap:.45rem;flex-wrap:wrap;font-family:var(--font-mono);
+  font-size:1.35rem;font-weight:800;letter-spacing:-.02em;line-height:1.2;color:var(--ink)}
+.kpi-v .ticker{display:inline-block;font-size:1.25rem;letter-spacing:-.01em}
+.kpi-v .kpi-num{font-size:.92rem;font-weight:700;color:var(--ink2)}
+.kpi-sub{font-size:.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi-sub .kpi-co{color:var(--ink2)}
 .mclock{display:flex;align-items:center;gap:.45rem;padding:.24rem .62rem;border-radius:999px;
   font-family:var(--font-mono);font-size:.76rem;color:var(--muted);white-space:nowrap;
   background:var(--glass);border:1px solid var(--border);font-variant-numeric:tabular-nums}
@@ -367,7 +545,7 @@ tbody tr.buy td:first-child{box-shadow:inset 3px 0 0 var(--buy)}
 .count{font-size:.78rem;color:var(--muted);margin:.2rem 0 .6rem}
 h2{margin:0;font-size:1rem;font-weight:700}
 .report{padding:1.1rem 1.3rem .95rem;margin-bottom:1rem;
-  background:radial-gradient(680px 180px at 12% -30%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 72%),var(--surface)}
+  background:radial-gradient(680px 200px at 12% -25%,color-mix(in srgb,var(--accent) 17%,transparent),transparent 72%),var(--surface)}
 .report-head{display:flex;align-items:baseline;gap:.6rem;margin-bottom:.45rem}
 .report-head .dim{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .report-body{max-width:56em;margin:0 0 .7rem;font-size:.9rem;line-height:1.65;color:var(--ink2)}
@@ -569,12 +747,19 @@ html.kd-open{overflow:hidden}
   border:1px solid color-mix(in srgb,var(--buy) 28%,transparent)}
 .kd-ins-diff.above{color:var(--ink2);background:var(--glass);border:1px solid var(--border)}
 .kd-date{font-size:.78rem;color:var(--muted)}
-.kd-tools{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.kd-tools{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
 .kd-seg{display:inline-flex;gap:.2rem;padding:.2rem;background:var(--plane);border:1px solid var(--border);border-radius:10px}
-.kd-seg button{padding:.3rem .75rem;font-size:.8rem;font-weight:600;color:var(--ink2);background:transparent;border-radius:8px}
-.kd-seg button.on{color:#fff;background:var(--accent)}
-.kd-legend{font-family:var(--font-mono);font-size:.74rem;color:var(--ink2);font-variant-numeric:tabular-nums}
-.kd-chart{position:relative;flex:none;height:420px}
+.kd-seg button{padding:.3rem .75rem;font-size:.8rem;font-weight:600;color:var(--ink2);background:transparent;border-radius:8px;
+  transition:background .15s,color .15s}
+.kd-seg button.on{color:#fff;background:var(--accent);box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 30%,transparent)}
+.kd-chart{position:relative;flex:none;height:430px;border-radius:10px;overflow:hidden}
+.kd-canvas{width:100%;height:100%}
+.kd-hud{position:absolute;top:8px;left:10px;right:64px;z-index:4;pointer-events:none;
+  display:inline-flex;flex-wrap:wrap;gap:.15rem .5rem;width:fit-content;max-width:calc(100% - 76px);
+  padding:.26rem .55rem;border-radius:8px;background:var(--surface-glass);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--border);
+  font-family:var(--font-mono);font-size:.71rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.kd-hud:empty{display:none}
 .kd-msg{display:grid;place-items:center;height:100%;padding:1rem;font-size:.9rem;color:var(--muted);text-align:center}
 .kd-keys{display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:.72rem;color:var(--muted)}
 .kd-keys i{display:inline-block;width:.9rem;height:2px;margin-right:.3rem;vertical-align:middle}
@@ -612,6 +797,7 @@ const ICONS = {
     '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>' +
     '<path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
 };
 
 function icon(name, size = 18, width = 1.8) {
@@ -677,6 +863,7 @@ ${THEME_BOOT}
 <header class="topbar">
   <a class="brand" href="/"><span class="brand-mark">${icon("us", 18, 2.4)}</span>RudyStock</a>
   <div class="top-right">
+    <button class="cmd-trigger" id="cmdBtn" type="button" aria-label="快捷搜索 (Ctrl+K / ⌘K)" title="快捷搜索代码或切换页面 (⌘K / /)">${icon("search", 14, 2.1)}<span>搜代码 / 跳转…</span><kbd>⌘K</kbd></button>
     <span class="mclock" id="mclock" data-market="${market === "cn" ? "cn" : "us"}"><i></i><span>${
       market === "cn" ? "北京" : "美东"
     }</span></span>
@@ -688,7 +875,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=5" defer></script>
+<script src="/chart.js?v=6" defer></script>
 <script src="/ratings.js?v=1" defer></script>
 </body></html>`;
 }
@@ -750,6 +937,77 @@ export function commentGist(comment) {
     .map((l) => l.replace(/^[\s•\-]+/, "").trim())
     .filter((l) => l && !l.startsWith("【"));
   return points[0] || "";
+}
+
+// Four-card Bento KPI signal strip above the AI report on / and /cn. Zero extra
+// queries: derived directly from the rolled-up window rows.
+export function renderKpis(rows, fmt, L) {
+  if (!rows || !rows.length) return "";
+  let totalVal = 0;
+  let totalBuys = 0;
+  let topVal = null;
+  let topAi = null;
+  let topCluster = null;
+  for (const r of rows) {
+    const v = Number(r.value) || 0;
+    const bc = Number(r.buy_count) || 0;
+    const ic = Number(r.insider_count) || 0;
+    totalVal += v;
+    totalBuys += bc;
+    if (!topVal || v > (Number(topVal.value) || 0)) topVal = r;
+    if (
+      r.ai_score != null &&
+      (!topAi ||
+        Number(r.ai_score) > Number(topAi.ai_score) ||
+        (Number(r.ai_score) === Number(topAi.ai_score) && v > (Number(topAi.value) || 0)))
+    ) {
+      topAi = r;
+    }
+    if (
+      !topCluster ||
+      ic > (Number(topCluster.insider_count) || 0) ||
+      (ic === (Number(topCluster.insider_count) || 0) && bc > (Number(topCluster.buy_count) || 0)) ||
+      (ic === (Number(topCluster.insider_count) || 0) &&
+        bc === (Number(topCluster.buy_count) || 0) &&
+        v > (Number(topCluster.value) || 0))
+    ) {
+      topCluster = r;
+    }
+  }
+  const code = (r) => (r ? r.ticker || r.code || "—" : "—");
+  const topCard = topVal
+    ? `<div class="card kpi kpi-top">
+        <span class="kpi-k">${esc(L.kpiTop)}</span>
+        <div class="kpi-v"><span class="ticker">${esc(code(topVal))}</span><span class="kpi-num">${fmt.money(topVal.value)}</span></div>
+        <div class="kpi-sub"><span class="kpi-co">${esc(topVal.company_name || "")}</span></div>
+      </div>`
+    : "";
+  const aiCard = topAi
+    ? `<div class="card kpi kpi-ai">
+        <span class="kpi-k">${esc(L.kpiAi)}</span>
+        <div class="kpi-v"><span class="ticker">${esc(code(topAi))}</span>${aiPill(topAi.ai_score, { rating: topAi.ai_rating })}</div>
+        <div class="kpi-sub"><span class="kpi-co">${esc(topAi.company_name || "")}</span></div>
+      </div>`
+    : `<div class="card kpi kpi-ai">
+        <span class="kpi-k">${esc(L.kpiAi)}</span>
+        <div class="kpi-v"><span class="dim">—</span></div>
+        <div class="kpi-sub">等待本轮 AI 评分</div>
+      </div>`;
+  const clusterCard = topCluster
+    ? `<div class="card kpi kpi-cluster">
+        <span class="kpi-k">${esc(L.kpiCluster)}</span>
+        <div class="kpi-v"><span class="ticker">${esc(code(topCluster))}</span><span class="kpi-num">${num(topCluster.insider_count)} 人 · ${num(topCluster.buy_count)} 笔</span></div>
+        <div class="kpi-sub"><span class="kpi-co">${esc(topCluster.company_name || "")}</span> · ${fmt.money(topCluster.value)}</div>
+      </div>`
+    : "";
+  return `<section class="kpis" aria-label="核心信号">
+    <div class="card kpi kpi-buy">
+      <span class="kpi-k">${esc(L.kpiTotal)}</span>
+      <div class="kpi-v">${fmt.money(totalVal)}</div>
+      <div class="kpi-sub">${num(rows.length)} 家公司 · ${num(totalBuys)} 笔交易</div>
+    </div>
+    ${topCard}${aiCard}${clusterCard}
+  </section>`;
 }
 
 // The AI daily report on the insider pages: its summary, then one line per pick
