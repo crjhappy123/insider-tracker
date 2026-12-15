@@ -153,7 +153,7 @@ export const PAGE_SCRIPT = `<script>
 
   // Command palette (Cmd+K / Ctrl+K / "/"): jump to any ticker's K-line or section.
   (function(){
-    var root=null, inp=null, list=null, items=[], active=0, pageStocks=[];
+    var root=null, inp=null, list=null, items=[], active=0, pageStocks=[], remote=[], seq=0, timer=null;
     var CN_RE=/^\\d{6}$/, US_RE=/^[A-Z][A-Z0-9.\\-]{0,9}$/;
     var PAGES=[
       {kind:'nav',title:'美股 Insider',sub:'SEC Form 4 内部人买入',tag:'页面',href:'/'},
@@ -196,7 +196,7 @@ export const PAGE_SCRIPT = `<script>
       list.innerHTML='';
       if(!items.length){
         var em=document.createElement('div'); em.className='cmd-empty';
-        em.textContent='输入任意美股代码（如 NVDA）或 6 位 A 股代码（如 600519）直接看日 K';
+        em.textContent='输入美股代码（如 NVDA）、6 位 A 股代码或中文名（如 茅台、招商银行）直接看日 K';
         list.appendChild(em); return;
       }
       items.forEach(function(it,i){
@@ -220,13 +220,19 @@ export const PAGE_SCRIPT = `<script>
         if(i===active&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});
       });
     }
-    function filter(){
+    function renderList(){
       var raw=(inp.value||'').trim(), q=raw.toLowerCase(), out=[], seen={};
       var direct=normSym(raw);
       if(direct){
         seen[direct]=1;
         out.push({kind:'stock',sym:direct,title:'查看 '+direct+' 日K线',sub:'直接打开 K 线抽屉与本站信号',tag:'日K'});
       }
+      remote.forEach(function(r){
+        if(!seen[r.symbol]){
+          seen[r.symbol]=1;
+          out.push({kind:'stock',sym:r.symbol,title:r.symbol,sub:r.name,tag:r.market==='cn'?'A股·日K':'美股·日K'});
+        }
+      });
       var matched=pageStocks.filter(function(s){
         return !q||(s.sym+' '+s.sub).toLowerCase().indexOf(q)>=0;
       });
@@ -238,13 +244,30 @@ export const PAGE_SCRIPT = `<script>
       });
       items=out; active=0; paint();
     }
+    function filter(){
+      var raw=(inp.value||'').trim();
+      clearTimeout(timer);
+      if(!raw){ remote=[]; renderList(); return; }
+      renderList();
+      var my=++seq;
+      timer=setTimeout(function(){
+        fetch('/api/search?q='+encodeURIComponent(raw))
+          .then(function(r){ return r.ok?r.json():{results:[]}; })
+          .then(function(j){
+            if(my!==seq||!root||root.hidden)return;
+            remote=(j&&j.results)||[];
+            renderList();
+          })
+          .catch(function(){});
+      },200);
+    }
     function build(){
       root=document.createElement('div'); root.className='cmd-root'; root.hidden=true;
       root.innerHTML='<div class="cmd-backdrop" data-cmd-close></div>'+
         '<div class="cmd-box" role="dialog" aria-modal="true" aria-label="快捷命令面板">'+
-        '<div class="cmd-head"><input class="cmd-in" type="text" placeholder="输入股票代码直接看日 K（如 NVDA / 600519），或搜索页面…" autocomplete="off" spellcheck="false"><kbd>ESC</kbd></div>'+
+        '<div class="cmd-head"><input class="cmd-in" type="text" placeholder="输入美股代码、A 股代码或中文名（如 NVDA / 茅台 / 600519）…" autocomplete="off" spellcheck="false"><kbd>ESC</kbd></div>'+
         '<div class="cmd-list"></div>'+
-        '<div class="cmd-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>任意代码直达日K</span></div></div>';
+        '<div class="cmd-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>支持中文名搜 A 股直达日K</span></div></div>';
       document.body.appendChild(root);
       inp=root.querySelector('.cmd-in'); list=root.querySelector('.cmd-list');
       root.addEventListener('click',function(e){ if(e.target.closest('[data-cmd-close]'))close(); });
@@ -914,7 +937,7 @@ ${THEME_BOOT}
 <header class="topbar">
   <a class="brand" href="/"><span class="brand-mark">${icon("us", 18, 2.4)}</span>RudyStock</a>
   <div class="top-right">
-    <button class="cmd-trigger" id="cmdBtn" type="button" aria-label="快捷搜索 (Ctrl+K / ⌘K)" title="快捷搜索代码或切换页面 (⌘K / /)">${icon("search", 14, 2.1)}<span>搜代码 / 跳转…</span><kbd>⌘K</kbd></button>
+    <button class="cmd-trigger" id="cmdBtn" type="button" aria-label="快捷搜索 (Ctrl+K / ⌘K)" title="搜股票中文名/代码或切换页面 (⌘K / /)">${icon("search", 14, 2.1)}<span>搜股票 / 代码…</span><kbd>⌘K</kbd></button>
     <span class="mclock" id="mclock" data-market="${market === "cn" ? "cn" : "us"}"><i></i><span>${
       market === "cn" ? "北京" : "美东"
     }</span></span>

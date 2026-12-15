@@ -11,6 +11,7 @@ import {
   handleCouncilPost,
   handleQuotaGet,
 } from "../../functions/_council_live.js";
+import { parseEastmoneySuggest, parseTencentHint, searchStocks } from "../../functions/_search.js";
 import { cacheKey } from "../../functions/_shared.js";
 
 test("council parseFilters validates market and verdict params", () => {
@@ -150,8 +151,11 @@ test("handleCouncilPost enforces daily quota, serves same-day cache, and upserts
       body: JSON.stringify(body),
     });
 
-  // Invalid symbol rejected
-  assert.equal((await handleCouncilPost(req({ symbol: "无效" }), env, { now })).status, 400);
+  // Invalid symbol rejected when search returns nothing
+  assert.equal(
+    (await handleCouncilPost(req({ symbol: "无效股票" }), env, { now, searchStocks: async () => [] })).status,
+    400
+  );
 
   // First live request succeeds and consumes the 1 daily slot
   let geminiCalls = 0;
@@ -199,4 +203,88 @@ test("handleCouncilPost enforces daily quota, serves same-day cache, and upserts
   // GET /api/council reflects 0 remaining
   const q = await (await handleQuotaGet(env, now)).json();
   assert.deepEqual({ limit: q.limit, used: q.used, remaining: q.remaining }, { limit: 1, used: 1, remaining: 0 });
+});
+
+test("parseTencentHint and parseEastmoneySuggest extract A-share Chinese names cleanly", async () => {
+  const hint = 'v_hint="sh~600519~\\u8d35\\u5dde\\u8305\\u53f0~gzmt~GP-A^sh~000001~\\u4e0a\\u8bc1\\u6307\\u6570~szzs~ZS"';
+  assert.deepEqual(parseTencentHint(hint), [
+    { symbol: "600519", name: "贵州茅台", market: "cn", exchange: "SH" },
+  ]);
+
+  const em = {
+    QuotationCodeTable: {
+      Data: [
+        { Code: "600036", Name: "招商银行", Classify: "AStock" },
+        { Code: "000300", Name: "沪深300", Classify: "Index" },
+      ],
+    },
+  };
+  assert.deepEqual(parseEastmoneySuggest(em), [
+    { symbol: "600036", name: "招商银行", market: "cn", exchange: "SH" },
+  ]);
+
+  const res = await searchStocks(null, "茅台", {
+    fetchTencent: async () => [{ symbol: "600519", name: "贵州茅台", market: "cn", exchange: "SH" }],
+    fetchEastmoney: async () => [],
+  });
+  assert.equal(res[0].symbol, "600519");
+  assert.equal(res[0].name, "贵州茅台");
+});
+
+test("handleCouncilPost resolves Chinese A-share name to 6-digit code", async () => {
+  const store = { rows: {}, usage: {} };
+  const fakeDb = {
+    prepare(sql) {
+      let binds = [];
+      const stmt = {
+        bind: (...b) => ((binds = b), stmt),
+        async first() {
+          if (sql.includes("FROM hf_council WHERE")) return store.rows[`${binds[0]}:${binds[1]}`] || null;
+          if (sql.includes("FROM hf_council_usage")) return { count: store.usage[binds[0]] || 0 };
+          return null;
+        },
+        async run() {
+          if (sql.startsWith("INSERT INTO hf_council_usage")) {
+            store.usage[binds[0]] = (store.usage[binds[0]] || 0) + 1;
+          }
+          return { meta: { changes: 1 } };
+        },
+      };
+      return stmt;
+    },
+  };
+  const req = new Request("https://x/api/council", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ symbol: "贵州茅台" }),
+  });
+  const resp = await handleCouncilPost(
+    req,
+    { DB: fakeDb, GEMINI_API_KEY: "test-key" },
+    {
+      now: new Date("2026-12-15T02:00:00Z"),
+      searchStocks: async () => [{ symbol: "600519", name: "贵州茅台", market: "cn" }],
+      loadChart: async () => ({ name: "贵州茅台", bars: [], insider: [] }),
+      loadFundamentals: async () => ({ fund: { roe_pct: 32.1 }, companyName: "贵州茅台", marketCap: 1.8e12 }),
+      callGemini: async () => ({
+        model: "gemini-3.7-flash",
+        raw: {
+          agents: [
+            { id: "buffett", signal: "看多", confidence: 90, reasoning: "顶级消费护城河" },
+            { id: "graham", signal: "看多", confidence: 72, reasoning: "估值回落至合理区间" },
+            { id: "lynch", signal: "看多", confidence: 76, reasoning: "稳健增长" },
+            { id: "burry", signal: "中性", confidence: 55, reasoning: "留意白酒周期" },
+            { id: "technical", signal: "中性", confidence: 50, reasoning: "震荡筑底" },
+          ],
+          pm_confidence: 78,
+          pm_verdict: "护城河与现金流获多数认可。",
+        },
+      }),
+    }
+  );
+  assert.equal(resp.status, 200);
+  const j = await resp.json();
+  assert.equal(j.row.symbol, "600519");
+  assert.equal(j.row.market, "cn");
+  assert.equal(j.row.company_name, "贵州茅台");
 });

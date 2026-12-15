@@ -7,7 +7,12 @@
   var msg = document.getElementById("ccAskMsg");
   var quota = document.getElementById("ccQuota");
   var grid = document.getElementById("ccGrid");
+  var suggest = document.getElementById("ccSuggest");
   if (!form || !input || !btn) return;
+  var sugItems = [];
+  var sugIdx = -1;
+  var sugSeq = 0;
+  var sugTimer = null;
 
   var CONS_CLS = { 看多: "bull", 看空: "bear", 分歧: "split", 中性: "flat" };
   var SIG_CLS = { 看多: "bull", 看空: "bear", 中性: "flat" };
@@ -98,6 +103,81 @@
     return art;
   }
 
+  function hideSug() {
+    if (!suggest) return;
+    suggest.hidden = true;
+    suggest.innerHTML = "";
+    sugItems = [];
+    sugIdx = -1;
+  }
+
+  function paintSug() {
+    if (!suggest) return;
+    if (!sugItems.length) return hideSug();
+    suggest.innerHTML = "";
+    sugItems.forEach(function (it, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "cc-sug-item" + (i === sugIdx ? " on" : "");
+      var left = document.createElement("span");
+      var code = document.createElement("b");
+      code.textContent = it.symbol;
+      left.appendChild(code);
+      left.appendChild(document.createTextNode(it.name || ""));
+      var mkt = document.createElement("small");
+      mkt.textContent = it.market === "cn" ? "A股" : "美股";
+      b.appendChild(left);
+      b.appendChild(mkt);
+      b.addEventListener("mousedown", function (ev) {
+        ev.preventDefault();
+        input.value = it.symbol;
+        hideSug();
+        input.focus();
+      });
+      suggest.appendChild(b);
+    });
+    suggest.hidden = false;
+  }
+
+  if (suggest) {
+    input.addEventListener("input", function () {
+      var q = (input.value || "").trim();
+      clearTimeout(sugTimer);
+      if (!q) return hideSug();
+      var my = ++sugSeq;
+      sugTimer = setTimeout(function () {
+        fetch("/api/search?q=" + encodeURIComponent(q))
+          .then(function (r) { return r.ok ? r.json() : { results: [] }; })
+          .then(function (j) {
+            if (my !== sugSeq) return;
+            sugItems = (j && j.results) || [];
+            sugIdx = -1;
+            paintSug();
+          })
+          .catch(function () {});
+      }, 200);
+    });
+    input.addEventListener("keydown", function (e) {
+      if (suggest.hidden || !sugItems.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        sugIdx = (sugIdx + 1) % sugItems.length;
+        paintSug();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        sugIdx = (sugIdx - 1 + sugItems.length) % sugItems.length;
+        paintSug();
+      } else if (e.key === "Enter" && sugIdx >= 0) {
+        e.preventDefault();
+        input.value = sugItems[sugIdx].symbol;
+        hideSug();
+      } else if (e.key === "Escape") {
+        hideSug();
+      }
+    });
+    input.addEventListener("blur", function () { setTimeout(hideSug, 120); });
+  }
+
   // Load current remaining quota on page open.
   fetch("/api/council")
     .then(function (r) { return r.ok ? r.json() : null; })
@@ -106,11 +186,12 @@
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
+    hideSug();
     var sym = (input.value || "").trim();
     if (!sym) return;
     btn.disabled = true;
     btn.textContent = "5 位大师评审中…";
-    say("正在拉取 " + sym.toUpperCase() + " 的财报与技术指标，并召开 5 位大师投委会（约 5–10 秒）…");
+    say("正在解析并拉取 " + sym + " 的财报与技术指标，召开 5 位大师投委会（约 5–10 秒）…");
 
     fetch("/api/council", {
       method: "POST",

@@ -4,6 +4,7 @@
 // global D1 daily quota (default 15/day) to protect free-tier Gemini spend.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
 import { buildChart, parseSymbol } from "./_chart.js";
+import { searchStocks } from "./_search.js";
 
 const DEFAULT_DAILY_LIMIT = 15;
 const FALLBACK_MODELS = [
@@ -409,8 +410,20 @@ export async function handleCouncilPost(request, env, deps = {}) {
   } catch {
     return jsonResp({ error: "请求格式不对" }, 400);
   }
-  const sym = parseSymbol(body && body.symbol);
-  if (!sym) return jsonResp({ error: "请输入有效的美股代码（如 NVDA）或 6 位 A 股代码（如 600519）" }, 400);
+  const rawInput = String((body && body.symbol) || "").trim();
+  let sym = parseSymbol(rawInput);
+  let resolvedName = null;
+  if (!sym && rawInput) {
+    const searcher = deps.searchStocks || searchStocks;
+    const hits = await searcher(db, rawInput);
+    if (hits && hits.length) {
+      sym = { symbol: hits[0].symbol, market: hits[0].market };
+      resolvedName = hits[0].name || null;
+    }
+  }
+  if (!sym) {
+    return jsonResp({ error: "未找到对应股票，请输入美股代码（如 NVDA）、6 位 A 股代码或中文名（如 贵州茅台）" }, 400);
+  }
 
   // If already reviewed today, return immediately without spending Gemini or daily quota.
   try {
@@ -485,7 +498,7 @@ export async function handleCouncilPost(request, env, deps = {}) {
         : () => fetchUsFundamentals(db, sym.symbol, lastPrice));
     const { fund, companyName, marketCap } = await fundLoader();
 
-    const name = (chart && chart.name) || companyName || sym.symbol;
+    const name = (chart && chart.name) || companyName || resolvedName || sym.symbol;
     const insiderRows = (chart && chart.insider) || [];
     const insiderSummary = insiderRows.length
       ? {

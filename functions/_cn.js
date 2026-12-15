@@ -45,8 +45,13 @@ export async function queryTransactions(db, f) {
   const where = [];
   const binds = [];
   if (f.ticker) {
-    where.push("t.code = ?");
-    binds.push(f.ticker);
+    if (/^\d{6}$/.test(f.ticker)) {
+      where.push("t.code = ?");
+      binds.push(f.ticker);
+    } else {
+      where.push("(t.code LIKE ? OR t.company_name LIKE ?)");
+      binds.push(`%${f.ticker}%`, `%${f.ticker}%`);
+    }
   }
   if (f.insider) {
     where.push("t.insider_name LIKE ?");

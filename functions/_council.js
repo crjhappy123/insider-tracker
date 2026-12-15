@@ -91,10 +91,21 @@ const COUNCIL_CSS = `
 .cc-ask-head{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 .cc-ask-head b{font-size:.94rem;color:var(--ink)}
 .cc-ask-quota{font-family:var(--font-mono);font-size:.74rem;color:var(--muted)}
-.cc-ask-form{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
-.cc-ask-form input{flex:1 1 240px;min-width:0;height:40px;font-family:var(--font-mono)}
-.cc-ask-form button{height:40px;white-space:nowrap;padding:0 1.15rem}
-.cc-ask-form button:disabled{opacity:.6;cursor:wait}
+.cc-ask-form{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;position:relative}
+.cc-ask-wrap{position:relative;flex:1 1 260px;min-width:0}
+.cc-ask-wrap input{width:100%;height:40px}
+.cc-suggest{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:25;padding:.3rem;
+  border-radius:11px;background:var(--surface);border:1px solid var(--border);
+  box-shadow:var(--card-rim),0 14px 36px rgba(0,0,0,.22)}
+.cc-suggest[hidden]{display:none}
+.cc-sug-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+  padding:.46rem .65rem;border:none;border-radius:8px;background:transparent;color:var(--ink);
+  font-size:.84rem;font-weight:500;text-align:left;cursor:pointer}
+.cc-sug-item:hover,.cc-sug-item.on{background:var(--accent-soft);filter:none}
+.cc-sug-item b{font-family:var(--font-mono);color:var(--accent);margin-right:.45rem}
+.cc-sug-item small{font-size:.7rem;color:var(--muted)}
+.cc-ask-form button[type=submit]{height:40px;white-space:nowrap;padding:0 1.15rem}
+.cc-ask-form button[type=submit]:disabled{opacity:.6;cursor:wait}
 .cc-ask-msg{font-size:.8rem;color:var(--ink2);min-height:1.1em}
 .cc-ask-msg.err{color:var(--sell)}
 .cc-ask-msg.ok{color:var(--buy)}
@@ -286,7 +297,10 @@ ${renderWorkflowBar("council")}
     <span class="cc-ask-quota" id="ccQuota">全站每日免费点将额度 15 次</span>
   </div>
   <form class="cc-ask-form" id="ccAskForm">
-    <input id="ccAskIn" type="text" placeholder="输入任意美股代码（如 NVDA、PLTR）或 6 位 A 股代码（如 600519）" autocomplete="off" spellcheck="false" required>
+    <div class="cc-ask-wrap">
+      <input id="ccAskIn" type="text" placeholder="输入美股代码、6 位 A 股代码或中文名（如 NVDA、贵州茅台、招商银行）" autocomplete="off" spellcheck="false" required>
+      <div class="cc-suggest" id="ccSuggest" hidden></div>
+    </div>
     <button type="submit" id="ccAskBtn">召唤 AI 投委会</button>
   </form>
   <div class="cc-ask-msg" id="ccAskMsg" role="status"></div>
@@ -321,7 +335,7 @@ ${
   <b>免责声明</b>
   <p>AI 投委会灵感来自开源项目 <code>virattt/ai-hedge-fund</code>，与本站原有 AI 评分并行独立运行。5 位投资流派评委与投资总监的观点均由 AI 依据公开财务数据（SEC EDGAR XBRL / 东方财富）与技术指标生成，仅供多角度研究参考，不构成任何投资建议。</p>
 </footer>
-<script src="/council.js?v=1" defer></script>`;
+<script src="/council.js?v=2" defer></script>`;
 
   return renderShell({
     active: "council",
