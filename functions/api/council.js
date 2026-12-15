@@ -13,11 +13,13 @@ export async function onRequestPost(context) {
   if (resp.ok) {
     try {
       const data = await resp.clone().json();
-      if (data && !data.cached && data.row && data.row.symbol) {
+      if (data && data.row && data.row.symbol) {
         const origin = new URL(context.request.url).origin;
         const sym = encodeURIComponent(data.row.symbol);
         const drop = [
           cacheKey(new Request(`${origin}/council`)),
+          cacheKey(new Request(`${origin}/council?market=cn`)),
+          cacheKey(new Request(`${origin}/council?market=us`)),
           cacheKey(new Request(`${origin}/api/chart?symbol=${sym}`)),
         ];
         context.waitUntil(Promise.all(drop.map((k) => caches.default.delete(k))));
