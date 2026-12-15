@@ -7,6 +7,7 @@
 // codes try 东方财富 first (前复权, the convention in Chinese apps), then Yahoo.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
 import { plausible } from "./_query.js";
+import { searchStocks } from "./_search.js";
 
 const UA = { "User-Agent": "Mozilla/5.0 (rudystock chart)" };
 const MAX_BARS = 400; // ~1.6 years of trading days: a year shown plus MA60 warm-up
@@ -223,16 +224,30 @@ async function storedBars(db, symbol) {
   }
 }
 
+const hasCJK = (s) => /[\u4e00-\u9fff]/.test(String(s || ""));
+
 export async function buildChart(db, sym) {
   const [bars, events] = await Promise.all([
     (async () => (sym.market === "cn" && (await storedBars(db, sym.symbol))) || fetchBars(sym))(),
     queryEvents(db, sym),
   ]);
+  let name = (bars && bars.name) || events.company;
+  if (sym.market === "cn") {
+    if (hasCJK(events.company)) {
+      name = events.company;
+    } else if (!hasCJK(name)) {
+      try {
+        const hits = await searchStocks(db, sym.symbol);
+        const exact = (hits || []).find((h) => h.symbol === sym.symbol && hasCJK(h.name));
+        if (exact) name = exact.name;
+      } catch {}
+    }
+  }
   return {
     symbol: sym.symbol,
     market: sym.market,
     exchange: sym.market === "cn" ? cnExchange(sym.symbol) : null,
-    name: (bars && bars.name) || events.company,
+    name,
     currency: bars ? bars.currency : null,
     source: bars ? bars.source : null,
     bars: bars ? bars.bars : [],

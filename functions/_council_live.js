@@ -398,6 +398,25 @@ export async function handleQuotaGet(env, now = new Date()) {
   return jsonResp({ day, limit, used, remaining: Math.max(0, limit - used) });
 }
 
+const hasCJK = (s) => /[\u4e00-\u9fff]/.test(String(s || ""));
+
+async function pickCompanyName(sym, { resolvedName, companyName, chartName, db, searcher }) {
+  if (sym.market !== "cn") {
+    return chartName || companyName || resolvedName || sym.symbol;
+  }
+  for (const cand of [resolvedName, companyName, chartName]) {
+    if (hasCJK(cand)) return cand.trim();
+  }
+  try {
+    const hits = await searcher(db, sym.symbol);
+    const exact = (hits || []).find((h) => h.symbol === sym.symbol && hasCJK(h.name));
+    if (exact) return exact.name.trim();
+    const any = (hits || []).find((h) => hasCJK(h.name));
+    if (any) return any.name.trim();
+  } catch {}
+  return companyName || resolvedName || chartName || sym.symbol;
+}
+
 export async function handleCouncilPost(request, env, deps = {}) {
   const now = deps.now || new Date();
   const day = now.toISOString().slice(0, 10);
@@ -498,7 +517,14 @@ export async function handleCouncilPost(request, env, deps = {}) {
         : () => fetchUsFundamentals(db, sym.symbol, lastPrice));
     const { fund, companyName, marketCap } = await fundLoader();
 
-    const name = (chart && chart.name) || companyName || resolvedName || sym.symbol;
+    const searcher = deps.searchStocks || searchStocks;
+    const name = await pickCompanyName(sym, {
+      resolvedName,
+      companyName,
+      chartName: chart && chart.name,
+      db,
+      searcher,
+    });
     const insiderRows = (chart && chart.insider) || [];
     const insiderSummary = insiderRows.length
       ? {

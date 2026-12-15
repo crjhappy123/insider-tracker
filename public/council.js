@@ -216,10 +216,13 @@
           grid.insertBefore(buildCard(j.row), grid.firstChild);
         }
         input.value = "";
+        var label = j.row.company_name && j.row.company_name !== j.row.symbol
+          ? j.row.company_name + "（" + j.row.symbol + "）"
+          : j.row.symbol;
         say(
           j.cached
-            ? j.row.symbol + " 今日已完成评审，已直接展示最新结果（本次不扣额度）。"
-            : j.row.symbol + " 投委会评审完成：" + j.row.consensus + "（置信度 " + j.row.confidence + "%）！",
+            ? label + " 今日已完成评审，已直接展示最新结果（本次不扣额度）。"
+            : label + " 投委会评审完成：" + j.row.consensus + "（置信度 " + j.row.confidence + "%）！",
           "ok"
         );
       })

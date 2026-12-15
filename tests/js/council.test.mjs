@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { councilBadge, loadCouncilMap, parseFilters, renderCouncilPage } from "../../functions/_council.js";
+import { councilBadge, loadCouncilMap, parseFilters, queryCouncil, renderCouncilPage } from "../../functions/_council.js";
 import {
   cleanCouncil,
   computeTechnicals,
@@ -264,8 +264,8 @@ test("handleCouncilPost resolves Chinese A-share name to 6-digit code", async ()
     {
       now: new Date("2026-12-15T02:00:00Z"),
       searchStocks: async () => [{ symbol: "600519", name: "贵州茅台", market: "cn" }],
-      loadChart: async () => ({ name: "贵州茅台", bars: [], insider: [] }),
-      loadFundamentals: async () => ({ fund: { roe_pct: 32.1 }, companyName: "贵州茅台", marketCap: 1.8e12 }),
+      loadChart: async () => ({ name: "KWEICHOW MOUTAI CO LTD", bars: [], insider: [] }),
+      loadFundamentals: async () => ({ fund: { roe_pct: 32.1 }, companyName: null, marketCap: 1.8e12 }),
       callGemini: async () => ({
         model: "gemini-3.7-flash",
         raw: {
@@ -287,4 +287,36 @@ test("handleCouncilPost resolves Chinese A-share name to 6-digit code", async ()
   assert.equal(j.row.symbol, "600519");
   assert.equal(j.row.market, "cn");
   assert.equal(j.row.company_name, "贵州茅台");
+});
+
+test("queryCouncil self-heals A-share rows stored with English names", async () => {
+  const updates = [];
+  const fakeDb = {
+    prepare(sql) {
+      let binds = [];
+      const stmt = {
+        bind: (...b) => ((binds = b), stmt),
+        async all() {
+          return {
+            results: [
+              { symbol: "603883", market: "cn", company_name: "LBX PHARMACY CHAIN JOINT STOCK" },
+              { symbol: "NVDA", market: "us", company_name: "NVIDIA" },
+            ],
+          };
+        },
+        async run() {
+          updates.push({ sql, binds });
+          return { meta: { changes: 1 } };
+        },
+      };
+      return stmt;
+    },
+  };
+  const rows = await queryCouncil(fakeDb, {}, {
+    searchStocks: async () => [{ symbol: "603883", name: "老百姓", market: "cn" }],
+  });
+  assert.equal(rows[0].company_name, "老百姓");
+  assert.equal(rows[1].company_name, "NVIDIA");
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0].binds, ["老百姓", "603883"]);
 });

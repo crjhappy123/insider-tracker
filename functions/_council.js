@@ -3,6 +3,7 @@
 // Portfolio Manager verdict per focus stock, backed by deterministic SEC XBRL
 // (US) and Eastmoney (A-share) financials. Completely independent of ai_scores.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
+import { searchStocks } from "./_search.js";
 import { esc, renderShell, renderWorkflowBar } from "./_shared.js";
 
 export { serveCached } from "./_shared.js";
@@ -38,7 +39,7 @@ const COUNCIL_CSS = `
 .cc.mood-flat{background:radial-gradient(420px 140px at 0% 0%,color-mix(in srgb,var(--accent) 11%,transparent),transparent 70%),var(--surface)}
 .cc-head{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .cc-head .ticker{display:inline-block;font-size:1.15rem}
-.cc-co{font-size:.86rem;color:var(--ink2);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:16rem}
+.cc-co{font-size:.94rem;color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:16rem}
 .cc-mkt{padding:.06rem .42rem;border-radius:6px;font-size:.68rem;font-weight:700;color:var(--accent);background:var(--accent-soft)}
 .cc-right{margin-left:auto;display:flex;align-items:center;gap:.45rem}
 .cc-cons{padding:.14rem .52rem;border-radius:7px;font-size:.74rem;font-weight:800}
@@ -132,8 +133,11 @@ export function parseFilters(url) {
   };
 }
 
+const hasCJK = (s) => /[\u4e00-\u9fff]/.test(String(s || ""));
+
 // Query all latest council reviews, newest & highest confidence first.
-export async function queryCouncil(db, f = {}) {
+// Self-heals any A-share row whose company_name was stored as English/code.
+export async function queryCouncil(db, f = {}, deps = {}) {
   try {
     const where = [];
     const binds = [];
@@ -150,7 +154,27 @@ export async function queryCouncil(db, f = {}) {
     sql += " ORDER BY as_of_date DESC, confidence DESC, bull_count DESC LIMIT 200";
     const stmt = db.prepare(sql);
     const { results } = await (binds.length ? stmt.bind(...binds) : stmt).all();
-    return results || [];
+    const rows = results || [];
+
+    const needName = rows.filter((r) => r.market === "cn" && !hasCJK(r.company_name)).slice(0, 10);
+    if (needName.length) {
+      const searcher = deps.searchStocks || searchStocks;
+      await Promise.all(
+        needName.map(async (r) => {
+          try {
+            const hits = await searcher(db, r.symbol);
+            const match = (hits || []).find((h) => h.symbol === r.symbol && hasCJK(h.name));
+            if (!match) return;
+            r.company_name = match.name.trim();
+            await db
+              .prepare("UPDATE hf_council SET company_name = ? WHERE symbol = ? AND market = 'cn'")
+              .bind(r.company_name, r.symbol)
+              .run();
+          } catch {}
+        })
+      );
+    }
+    return rows;
   } catch {
     return []; // table may not exist yet
   }
@@ -335,7 +359,7 @@ ${
   <b>免责声明</b>
   <p>AI 投委会灵感来自开源项目 <code>virattt/ai-hedge-fund</code>，与本站原有 AI 评分并行独立运行。5 位投资流派评委与投资总监的观点均由 AI 依据公开财务数据（SEC EDGAR XBRL / 东方财富）与技术指标生成，仅供多角度研究参考，不构成任何投资建议。</p>
 </footer>
-<script src="/council.js?v=2" defer></script>`;
+<script src="/council.js?v=3" defer></script>`;
 
   return renderShell({
     active: "council",
