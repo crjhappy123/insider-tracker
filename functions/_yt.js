@@ -5,7 +5,7 @@
 //   /yt/heatmap  热力图   — which stocks creators called on a day or week, and which way
 // Dates are yt_videos.publish_date (UTC), the same day key the macro reports use.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
-import { esc, renderShell } from "./_shared.js";
+import { esc, renderShell, renderWorkflowBar } from "./_shared.js";
 
 export { serveCached } from "./_shared.js";
 
@@ -457,6 +457,7 @@ export function renderMainPage({ f, dates, sel, channels, videos }) {
 
   const body = `
 <div class="page-head"><h1>个股观点</h1><span class="tag">博主在视频里明确表态的个股，按看好程度排序</span></div>
+${renderWorkflowBar("yt")}
 <form class="toolbar" method="get" action="/yt">
   ${dateNav("/yt", dates, sel, { channel: f.channel, q: f.q })}
   <select name="channel" class="tb-select" aria-label="博主" onchange="this.form.submit()">
@@ -563,7 +564,7 @@ export function renderMacroPage({ dates, sel, report, videos }) {
       }。仅供参考，不构成投资建议。</div>`
     : "";
 
-  return page("yt-macro", "宏观报告", head + hero + grid + voices + foot);
+  return page("yt-macro", "宏观报告", head + renderWorkflowBar("yt") + hero + grid + voices + foot);
 }
 
 // ---------- /yt/heatmap 热力图 ----------
@@ -757,7 +758,7 @@ export function renderHeatPage({ f, dates, sel, start, videos }) {
     board[key].length ? `<div class="bside ${key}">${title}</div>${board[key].map(renderRec).join("")}` : "";
   const sides = side("bull", "看多") + side("bear", "看空") + side("split", "多空分歧");
 
-  const body = `${head}${toolbar}
+  const body = `${head}${renderWorkflowBar("yt")}${toolbar}
 <div class="card heat">${heatBox(tiles, 160, 100, "wide", 1000)}${heatBox(tiles, 90, 130, "tall", 320)}</div>
 <div class="heat-legend">
   <span><i style="background:var(--buy)"></i>看多居多</span>

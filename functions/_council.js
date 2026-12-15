@@ -3,7 +3,7 @@
 // Portfolio Manager verdict per focus stock, backed by deterministic SEC XBRL
 // (US) and Eastmoney (A-share) financials. Completely independent of ai_scores.
 // Files prefixed with "_" are not routed by Cloudflare Pages.
-import { esc, renderShell } from "./_shared.js";
+import { esc, renderShell, renderWorkflowBar } from "./_shared.js";
 
 export { serveCached } from "./_shared.js";
 
@@ -263,6 +263,8 @@ export function renderCouncilPage(rows, f = {}) {
   <h1>AI 投委会</h1>
   <span class="tag">5 位风格迥异的大师评委 + 投资总监并行评审（基于 SEC XBRL 与东方财富真实财报）</span>
 </div>
+
+${renderWorkflowBar("council")}
 
 <form class="cc-bar" method="get" action="/council">
   ${f.market ? `<input type="hidden" name="market" value="${esc(f.market)}">` : ""}

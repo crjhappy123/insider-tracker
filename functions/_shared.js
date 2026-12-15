@@ -174,8 +174,8 @@ export const PAGE_SCRIPT = `<script>
         var sym=normSym(el.getAttribute('data-copy')||el.textContent);
         if(!sym||seen[sym])return;
         seen[sym]=1;
-        var row=el.closest('tr,.lb-row,.pick,.rec,.kpi,.cc');
-        var co=row&&row.querySelector('.co,.lb-co,.pick-co,.stk-name,.rec-name,.kpi-co,.cc-co');
+        var row=el.closest('tr,.lb-row,.pick,.rec,.cc');
+        var co=row&&row.querySelector('.co,.lb-co,.pick-co,.stk-name,.rec-name,.cc-co');
         var name=co?(co.textContent||'').trim():'';
         out.push({kind:'stock',sym:sym,title:sym,sub:name,tag:'日K'});
       });
@@ -414,24 +414,47 @@ body{margin:0;min-height:100vh;line-height:1.45;color:var(--ink);background:var(
 .cmd-empty{padding:1.4rem 1rem;text-align:center;font-size:.82rem;color:var(--muted)}
 .cmd-foot{display:flex;gap:1rem;padding:.48rem .95rem;border-top:1px solid var(--border);
   font-size:.7rem;color:var(--muted);background:var(--glass)}
-/* ---- Hero Bento KPI Strip ---- */
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem;margin:0 0 1rem}
-@media (max-width:1040px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:520px){.kpis{grid-template-columns:1fr}}
-.kpi{position:relative;overflow:hidden;padding:.95rem 1.1rem;display:flex;flex-direction:column;gap:.28rem;
-  transition:transform .16s,border-color .16s}
-.kpi:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 36%,var(--border))}
-.kpi.kpi-buy{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--buy) 16%,transparent),transparent 72%),var(--surface)}
-.kpi.kpi-top{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 72%),var(--surface)}
-.kpi.kpi-ai{background:radial-gradient(280px 120px at 0% 0%,rgba(168,85,247,.16),transparent 72%),var(--surface)}
-.kpi.kpi-cluster{background:radial-gradient(280px 120px at 0% 0%,color-mix(in srgb,var(--own) 16%,transparent),transparent 72%),var(--surface)}
-.kpi-k{font-size:.72rem;font-weight:600;color:var(--muted);letter-spacing:.01em}
-.kpi-v{display:flex;align-items:baseline;gap:.45rem;flex-wrap:wrap;font-family:var(--font-mono);
-  font-size:1.35rem;font-weight:800;letter-spacing:-.02em;line-height:1.2;color:var(--ink)}
-.kpi-v .ticker{display:inline-block;font-size:1.25rem;letter-spacing:-.01em}
-.kpi-v .kpi-num{font-size:.92rem;font-weight:700;color:var(--ink2)}
-.kpi-sub{font-size:.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kpi-sub .kpi-co{color:var(--ink2)}
+/* ---- Workflow status bar (public/workflows.js) ---- */
+.wf{margin:0 0 1rem;overflow:hidden}
+.wf>summary{display:flex;align-items:center;gap:.55rem .9rem;flex-wrap:wrap;padding:.68rem 1rem;
+  cursor:pointer;list-style:none;font-size:.82rem;color:var(--ink2)}
+.wf>summary::-webkit-details-marker{display:none}
+.wf>summary:hover{background:var(--glass)}
+.wf-dot{width:8px;height:8px;flex:none;border-radius:50%;background:var(--muted)}
+.wf-dot.ok{background:var(--buy);box-shadow:0 0 0 3px color-mix(in srgb,var(--buy) 20%,transparent)}
+.wf-dot.fail{background:var(--sell);box-shadow:0 0 0 3px color-mix(in srgb,var(--sell) 22%,transparent)}
+.wf-dot.run{background:var(--accent);animation:pulse-live 1.8s infinite}
+.wf-title{font-weight:700;color:var(--ink)}
+.wf-pill{display:inline-flex;align-items:center;gap:.3rem;padding:.1rem .48rem;border-radius:999px;
+  font-size:.72rem;font-weight:700}
+.wf-pill.ok{color:var(--buy);background:color-mix(in srgb,var(--buy) 14%,transparent)}
+.wf-pill.fail{color:var(--sell);background:color-mix(in srgb,var(--sell) 14%,transparent)}
+.wf-pill.run{color:var(--accent);background:var(--accent-soft)}
+.wf-pill.idle{color:var(--muted);background:var(--glass)}
+.wf-meta{font-family:var(--font-mono);font-size:.76rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.wf-next{font-family:var(--font-mono);font-size:.76rem;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.wf-more{margin-left:auto;font-size:.74rem;color:var(--muted);white-space:nowrap}
+.wf[open] .wf-more{color:var(--accent)}
+.wf-list{border-top:1px solid var(--border);padding:.35rem .85rem .65rem;display:flex;flex-direction:column;gap:.1rem}
+.wf-row{display:grid;grid-template-columns:minmax(9rem,1.4fr) auto minmax(9rem,1fr) minmax(9rem,1fr);
+  align-items:center;gap:.4rem .8rem;padding:.46rem .35rem;border-bottom:1px solid var(--border);font-size:.78rem}
+.wf-row:last-child{border-bottom:none}
+.wf-row.head{font-size:.7rem;font-weight:600;color:var(--muted);padding-bottom:.3rem}
+.wf-name{display:flex;align-items:center;gap:.45rem;min-width:0}
+.wf-name a{font-weight:600;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-name a:hover{color:var(--accent);text-decoration:underline}
+.wf-grp{padding:.05rem .36rem;border-radius:5px;font-size:.66rem;font-weight:600;color:var(--muted);
+  background:var(--glass);border:1px solid var(--border);flex:none}
+.wf-time{font-family:var(--font-mono);font-size:.74rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.wf-time small{margin-left:.35rem;color:var(--muted)}
+.wf-foot{padding:.35rem .35rem 0;font-size:.7rem;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem}
+.wf-foot a{color:var(--accent);text-decoration:none}
+.wf-foot a:hover{text-decoration:underline}
+@media (max-width:760px){
+  .wf-row.head{display:none}
+  .wf-row{grid-template-columns:minmax(0,1fr) auto;gap:.2rem .5rem;padding:.55rem .2rem}
+  .wf-time{grid-column:1/-1;font-size:.72rem}
+}
 .mclock{display:flex;align-items:center;gap:.45rem;padding:.24rem .62rem;border-radius:999px;
   font-family:var(--font-mono);font-size:.76rem;color:var(--muted);white-space:nowrap;
   background:var(--glass);border:1px solid var(--border);font-variant-numeric:tabular-nums}
@@ -899,6 +922,7 @@ ${THEME_BOOT}
 ${PAGE_SCRIPT}
 <script src="/chart.js?v=7" defer></script>
 <script src="/ratings.js?v=1" defer></script>
+<script src="/workflows.js?v=1" defer></script>
 </body></html>`;
 }
 
@@ -961,75 +985,15 @@ export function commentGist(comment) {
   return points[0] || "";
 }
 
-// Four-card Bento KPI signal strip above the AI report on / and /cn. Zero extra
-// queries: derived directly from the rolled-up window rows.
-export function renderKpis(rows, fmt, L) {
-  if (!rows || !rows.length) return "";
-  let totalVal = 0;
-  let totalBuys = 0;
-  let topVal = null;
-  let topAi = null;
-  let topCluster = null;
-  for (const r of rows) {
-    const v = Number(r.value) || 0;
-    const bc = Number(r.buy_count) || 0;
-    const ic = Number(r.insider_count) || 0;
-    totalVal += v;
-    totalBuys += bc;
-    if (!topVal || v > (Number(topVal.value) || 0)) topVal = r;
-    if (
-      r.ai_score != null &&
-      (!topAi ||
-        Number(r.ai_score) > Number(topAi.ai_score) ||
-        (Number(r.ai_score) === Number(topAi.ai_score) && v > (Number(topAi.value) || 0)))
-    ) {
-      topAi = r;
-    }
-    if (
-      !topCluster ||
-      ic > (Number(topCluster.insider_count) || 0) ||
-      (ic === (Number(topCluster.insider_count) || 0) && bc > (Number(topCluster.buy_count) || 0)) ||
-      (ic === (Number(topCluster.insider_count) || 0) &&
-        bc === (Number(topCluster.buy_count) || 0) &&
-        v > (Number(topCluster.value) || 0))
-    ) {
-      topCluster = r;
-    }
-  }
-  const code = (r) => (r ? r.ticker || r.code || "—" : "—");
-  const topCard = topVal
-    ? `<div class="card kpi kpi-top">
-        <span class="kpi-k">${esc(L.kpiTop)}</span>
-        <div class="kpi-v"><span class="ticker">${esc(code(topVal))}</span><span class="kpi-num">${fmt.money(topVal.value)}</span></div>
-        <div class="kpi-sub"><span class="kpi-co">${esc(topVal.company_name || "")}</span></div>
-      </div>`
-    : "";
-  const aiCard = topAi
-    ? `<div class="card kpi kpi-ai">
-        <span class="kpi-k">${esc(L.kpiAi)}</span>
-        <div class="kpi-v"><span class="ticker">${esc(code(topAi))}</span>${aiPill(topAi.ai_score, { rating: topAi.ai_rating })}</div>
-        <div class="kpi-sub"><span class="kpi-co">${esc(topAi.company_name || "")}</span></div>
-      </div>`
-    : `<div class="card kpi kpi-ai">
-        <span class="kpi-k">${esc(L.kpiAi)}</span>
-        <div class="kpi-v"><span class="dim">—</span></div>
-        <div class="kpi-sub">等待本轮 AI 评分</div>
-      </div>`;
-  const clusterCard = topCluster
-    ? `<div class="card kpi kpi-cluster">
-        <span class="kpi-k">${esc(L.kpiCluster)}</span>
-        <div class="kpi-v"><span class="ticker">${esc(code(topCluster))}</span><span class="kpi-num">${num(topCluster.insider_count)} 人 · ${num(topCluster.buy_count)} 笔</span></div>
-        <div class="kpi-sub"><span class="kpi-co">${esc(topCluster.company_name || "")}</span> · ${fmt.money(topCluster.value)}</div>
-      </div>`
-    : "";
-  return `<section class="kpis" aria-label="核心信号">
-    <div class="card kpi kpi-buy">
-      <span class="kpi-k">${esc(L.kpiTotal)}</span>
-      <div class="kpi-v">${fmt.money(totalVal)}</div>
-      <div class="kpi-sub">${num(rows.length)} 家公司 · ${num(totalBuys)} 笔交易</div>
-    </div>
-    ${topCard}${aiCard}${clusterCard}
-  </section>`;
+// Collapsible GitHub Actions workflow status bar (hydrated by public/workflows.js).
+export function renderWorkflowBar(group = "us") {
+  return (
+    `<details class="card wf" id="wfBox" data-group="${esc(group)}">` +
+    `<summary><span class="wf-dot"></span><span class="wf-title">同步任务</span>` +
+    `<span class="wf-meta">正在读取最近一次 Workflow 状态…</span>` +
+    `<span class="wf-more">查看全部 ▾</span></summary>` +
+    `<div class="wf-list"></div></details>`
+  );
 }
 
 // The AI daily report on the insider pages: its summary, then one line per pick
