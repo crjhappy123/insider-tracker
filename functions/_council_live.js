@@ -328,7 +328,7 @@ async function fetchCnFundamentals(db, code, lastPrice) {
 // ---------- Gemini call (header auth, fallback models) ----------
 
 export async function callGeminiCouncil(dossier, env) {
-  const apiKey = env && env.GEMINI_API_KEY;
+  const apiKey = String((env && env.GEMINI_API_KEY) || "").trim();
   if (!apiKey) throw new Error("NO_API_KEY");
   const primary = (env && env.GEMINI_MODEL) || FALLBACK_MODELS[0];
   const models = [...new Set([primary, ...FALLBACK_MODELS])];
@@ -447,7 +447,7 @@ export async function handleCouncilPost(request, env, deps = {}) {
     // Table may not exist yet; created below.
   }
 
-  if (!env || !env.GEMINI_API_KEY) {
+  if (!String((env && env.GEMINI_API_KEY) || "").trim()) {
     return jsonResp(
       { error: "尚未在 Cloudflare Pages 后台配置 GEMINI_API_KEY，请在 Pages → Settings → Environment variables 中添加后重试。" },
       503
@@ -589,8 +589,9 @@ export async function handleCouncilPost(request, env, deps = {}) {
         .bind(day)
         .run();
     } catch {}
+    const code = String((err && err.message) || "");
     return jsonResp(
-      { error: "AI 投委会暂时繁忙或模型响应超时，请稍后再试（本次未扣额度）。" },
+      { error: `AI 投委会暂时繁忙或模型响应异常（${code || "timeout"}），请稍后再试（本次未扣额度）。` },
       502
     );
   }
