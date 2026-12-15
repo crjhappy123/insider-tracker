@@ -146,6 +146,8 @@
       }
       var c = e.target.closest(".kd-copy");
       if (c && current) copy(current.symbol, c);
+      var ask = e.target.closest(".kd-hf-btn");
+      if (ask && current && current.data) summonCouncil(ask);
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && root && !root.hidden) close(true);
@@ -509,6 +511,11 @@
             '<span class="kd-st ' + ac + '">' + esc(a.signal) + " " + esc(a.confidence) + "%</span>" +
             (a.reasoning ? '<span class="kd-why">' + esc(a.reasoning) + "</span>" : "") + "</div>";
         }).join("") + "</section>";
+    } else {
+      html += '<section class="kd-sec"><h4>AI 投委会<span>5 位大师评委 + PM 实时裁决</span></h4>' +
+        '<div class="kd-hf-ask"><span>尚未评审此股，可以立刻召唤投委会开会（约 5–10 秒）</span>' +
+        '<button type="button" class="kd-hf-btn">召唤 AI 投委会</button>' +
+        '<div class="kd-hf-msg" role="status"></div></div></section>';
     }
     if (data.board && data.board.date) {
       var b = data.board;
@@ -532,6 +539,50 @@
         }).join("") + "</section>";
     }
     return html;
+  }
+
+  function summonCouncil(btn) {
+    if (!current || !current.data || btn.disabled) return;
+    var sym = current.symbol;
+    var msgEl = root.querySelector(".kd-hf-msg");
+    btn.disabled = true;
+    btn.textContent = "5 位大师评审中…";
+    if (msgEl) {
+      msgEl.textContent = "正在拉取财报并召开投委会，请稍候…";
+      msgEl.className = "kd-hf-msg";
+    }
+    fetch("/api/council", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ symbol: sym }),
+    })
+      .then(function (r) {
+        return r.json().then(function (j) { return { status: r.status, body: j }; }, function () { return { status: r.status, body: {} }; });
+      })
+      .then(function (res) {
+        if (!current || current.symbol !== sym) return;
+        var j = res.body || {};
+        if (res.status !== 200 || !j.ok || !j.council) {
+          btn.disabled = false;
+          btn.textContent = "召唤 AI 投委会";
+          if (msgEl) {
+            msgEl.textContent = j.error || "评审失败（HTTP " + res.status + "）";
+            msgEl.className = "kd-hf-msg err";
+          }
+          return;
+        }
+        current.data.council = j.council;
+        $(".kd-events").innerHTML = events(current.data);
+      })
+      .catch(function () {
+        if (!current || current.symbol !== sym) return;
+        btn.disabled = false;
+        btn.textContent = "召唤 AI 投委会";
+        if (msgEl) {
+          msgEl.textContent = "网络错误，请稍后重试。";
+          msgEl.className = "kd-hf-msg err";
+        }
+      });
   }
 
   // ---------- public ----------

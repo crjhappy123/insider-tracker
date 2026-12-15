@@ -86,6 +86,20 @@ const COUNCIL_CSS = `
 .cc-foot{display:flex;align-items:center;justify-content:space-between;font-size:.7rem;color:var(--muted);
   font-family:var(--font-mono);margin-top:auto}
 .cc-empty{padding:3rem 1.5rem;text-align:center;color:var(--muted);font-size:.95rem}
+.cc-ask{padding:1rem 1.2rem;margin:0 0 1rem;display:flex;flex-direction:column;gap:.6rem;
+  background:radial-gradient(600px 160px at 8% -30%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 72%),var(--surface)}
+.cc-ask-head{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.cc-ask-head b{font-size:.94rem;color:var(--ink)}
+.cc-ask-quota{font-family:var(--font-mono);font-size:.74rem;color:var(--muted)}
+.cc-ask-form{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+.cc-ask-form input{flex:1 1 240px;min-width:0;height:40px;font-family:var(--font-mono)}
+.cc-ask-form button{height:40px;white-space:nowrap;padding:0 1.15rem}
+.cc-ask-form button:disabled{opacity:.6;cursor:wait}
+.cc-ask-msg{font-size:.8rem;color:var(--ink2);min-height:1.1em}
+.cc-ask-msg.err{color:var(--sell)}
+.cc-ask-msg.ok{color:var(--buy)}
+.cc.cc-new{animation:cc-flash .8s ease-out}
+@keyframes cc-flash{from{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}to{}}
 `;
 
 function parseJson(raw, fallback) {
@@ -216,7 +230,7 @@ function renderCard(row) {
     ? `<div class="cc-metrics">${metrics.map(([k, v]) => `<span class="cc-m">${esc(k)} <b>${esc(v)}</b></span>`).join("")}</div>`
     : "";
 
-  return `<article class="card cc mood-${cls}">
+  return `<article class="card cc mood-${cls}" data-sym="${esc(row.symbol)}">
     <div class="cc-head">
       <span class="ticker">${esc(row.symbol)}</span>
       <span class="cc-co">${esc(row.company_name || "")}</span>
@@ -266,6 +280,18 @@ export function renderCouncilPage(rows, f = {}) {
 
 ${renderWorkflowBar("council")}
 
+<section class="card cc-ask" id="ccAsk">
+  <div class="cc-ask-head">
+    <b>临时点将 · 问 AI 投委会</b>
+    <span class="cc-ask-quota" id="ccQuota">全站每日免费点将额度 15 次</span>
+  </div>
+  <form class="cc-ask-form" id="ccAskForm">
+    <input id="ccAskIn" type="text" placeholder="输入任意美股代码（如 NVDA、PLTR）或 6 位 A 股代码（如 600519）" autocomplete="off" spellcheck="false" required>
+    <button type="submit" id="ccAskBtn">召唤 AI 投委会</button>
+  </form>
+  <div class="cc-ask-msg" id="ccAskMsg" role="status"></div>
+</section>
+
 <form class="cc-bar" method="get" action="/council">
   ${f.market ? `<input type="hidden" name="market" value="${esc(f.market)}">` : ""}
   ${f.verdict ? `<input type="hidden" name="verdict" value="${esc(f.verdict)}">` : ""}
@@ -287,14 +313,15 @@ ${
         <span>看空 <b>${tally.看空}</b></span>
         <span>中性 <b>${tally.中性}</b></span>
       </div>
-      <section class="cc-grid">${filtered.map(renderCard).join("")}</section>`
-    : `<div class="card cc-empty">当前筛选下还没有 AI 投委会评审记录。每日定时任务会自动评审最新焦点股，也可在 GitHub Actions 手动输入代码随时开会。</div>`
+      <section class="cc-grid" id="ccGrid">${filtered.map(renderCard).join("")}</section>`
+    : `<section class="cc-grid" id="ccGrid"></section><div class="card cc-empty" id="ccEmpty">当前筛选下还没有 AI 投委会评审记录。可以在上方输入任意股票代码立刻召唤 5 位大师评审。</div>`
 }
 
 <footer class="disclaimer">
   <b>免责声明</b>
   <p>AI 投委会灵感来自开源项目 <code>virattt/ai-hedge-fund</code>，与本站原有 AI 评分并行独立运行。5 位投资流派评委与投资总监的观点均由 AI 依据公开财务数据（SEC EDGAR XBRL / 东方财富）与技术指标生成，仅供多角度研究参考，不构成任何投资建议。</p>
-</footer>`;
+</footer>
+<script src="/council.js?v=1" defer></script>`;
 
   return renderShell({
     active: "council",

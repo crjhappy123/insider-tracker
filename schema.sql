@@ -244,3 +244,10 @@ CREATE TABLE IF NOT EXISTS hf_council (
 );
 CREATE INDEX IF NOT EXISTS ix_hf_council_date ON hf_council(as_of_date);
 CREATE INDEX IF NOT EXISTS ix_hf_council_conf ON hf_council(confidence);
+
+-- Global daily quota counter for on-demand visitor "ask the council" requests
+-- (POST /api/council), capping free-tier Gemini spend per UTC day.
+CREATE TABLE IF NOT EXISTS hf_council_usage (
+  day   TEXT PRIMARY KEY,                 -- YYYY-MM-DD (UTC)
+  count INTEGER NOT NULL DEFAULT 0
+);

@@ -819,6 +819,12 @@ html.kd-open{overflow:hidden}
 .kd-hf-head{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-bottom:.25rem}
 .kd-hf-head a{margin-left:auto;font-size:.72rem;color:var(--accent);text-decoration:none;font-weight:600}
 .kd-hf-head a:hover{text-decoration:underline}
+.kd-hf-ask{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem .8rem;padding:.65rem .8rem;
+  border-radius:10px;background:var(--glass);border:1px dashed var(--border);font-size:.8rem;color:var(--ink2)}
+.kd-hf-btn{margin-left:auto;padding:.36rem .85rem;font-size:.78rem;border-radius:8px}
+.kd-hf-btn:disabled{opacity:.6;cursor:wait}
+.kd-hf-msg{flex-basis:100%;font-size:.75rem;color:var(--muted)}
+.kd-hf-msg.err{color:var(--sell)}
 .kd-foot{margin-top:auto;padding-top:.4rem;font-size:.7rem;color:var(--muted)}
 @media (max-width:700px){
   .kd{top:auto;left:0;width:100vw;height:90vh;padding:.9rem .9rem 1.1rem;border-left:none;border-top:1px solid var(--border);
@@ -920,7 +926,7 @@ ${THEME_BOOT}
   <main class="main">${subnav}${body}</main>
 </div>
 ${PAGE_SCRIPT}
-<script src="/chart.js?v=7" defer></script>
+<script src="/chart.js?v=8" defer></script>
 <script src="/ratings.js?v=1" defer></script>
 <script src="/workflows.js?v=1" defer></script>
 </body></html>`;

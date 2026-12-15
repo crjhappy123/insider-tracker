@@ -4,6 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { councilBadge, loadCouncilMap, parseFilters, renderCouncilPage } from "../../functions/_council.js";
+import {
+  cleanCouncil,
+  computeTechnicals,
+  deriveConsensus,
+  handleCouncilPost,
+  handleQuotaGet,
+} from "../../functions/_council_live.js";
 import { cacheKey } from "../../functions/_shared.js";
 
 test("council parseFilters validates market and verdict params", () => {
@@ -61,4 +68,135 @@ test("renderCouncilPage renders council cards, hard metrics, and persona debate 
   assert.match(html, /巴菲特 <em>看多88<\/em>/);
   assert.match(html, /伯里 <em>看空72<\/em>/);
   assert.match(html, /基本面强劲但估值存在分歧/);
+});
+
+test("live council deriveConsensus, cleanCouncil, and computeTechnicals", () => {
+  assert.equal(deriveConsensus(4, 1, 0), "看多");
+  assert.equal(deriveConsensus(1, 3, 1), "看空");
+  assert.equal(deriveConsensus(2, 2, 1), "分歧");
+  assert.equal(deriveConsensus(0, 0, 5), "中性");
+
+  const cleaned = cleanCouncil({
+    agents: [
+      { id: "buffett", signal: "看多", confidence: 86, reasoning: "高 ROE" },
+      { id: "graham", signal: "看多", confidence: 72, reasoning: "低 PE" },
+      { id: "lynch", signal: "看多", confidence: 80, reasoning: "成长匹配" },
+      { id: "burry", signal: "看空", confidence: 65, reasoning: "周期高点" },
+    ],
+    pm_confidence: 76,
+    pm_verdict: "多数看多，留意周期风险。",
+  });
+  assert.equal(cleaned.consensus, "看多");
+  assert.equal(cleaned.bull_count, 3);
+  assert.equal(cleaned.bear_count, 1);
+  assert.equal(cleaned.neutral_count, 1);
+  assert.equal(cleaned.agents.length, 5);
+
+  const bars = Array.from({ length: 65 }, (_, i) => [`2026-01-${String((i % 28) + 1).padStart(2, "0")}`, 100, 102, 99, 100 + i, 1000]);
+  const tech = computeTechnicals(bars);
+  assert.equal(tech.last, 164);
+  assert.equal(tech.pct_from_52w_high, 0);
+  assert.ok(tech.ret_3m_pct > 0);
+});
+
+test("handleCouncilPost enforces daily quota, serves same-day cache, and upserts reviews", async () => {
+  const store = { rows: {}, usage: {} };
+  const fakeDb = {
+    prepare(sql) {
+      let binds = [];
+      const stmt = {
+        bind: (...b) => ((binds = b), stmt),
+        async first() {
+          if (sql.includes("FROM hf_council WHERE")) return store.rows[`${binds[0]}:${binds[1]}`] || null;
+          if (sql.includes("FROM hf_council_usage")) {
+            const c = store.usage[binds[0]];
+            return c != null ? { count: c } : null;
+          }
+          return null;
+        },
+        async run() {
+          if (sql.startsWith("INSERT INTO hf_council_usage")) {
+            const [day, lim] = binds;
+            const cur = store.usage[day] || 0;
+            if (cur >= lim) return { meta: { changes: 0 } };
+            store.usage[day] = cur + 1;
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("UPDATE hf_council_usage")) {
+            const [day] = binds;
+            store.usage[day] = Math.max(0, (store.usage[day] || 0) - 1);
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("INSERT INTO hf_council ")) {
+            const [symbol, market, company_name, as_of_date, consensus, confidence, bull_count, bear_count, neutral_count, verdict, agents, metrics, model] = binds;
+            store.rows[`${symbol}:${market}`] = {
+              symbol, market, company_name, as_of_date, consensus, confidence,
+              bull_count, bear_count, neutral_count, verdict, agents, metrics, model,
+            };
+          }
+          return { meta: { changes: 1 } };
+        },
+      };
+      return stmt;
+    },
+  };
+
+  const now = new Date("2026-12-15T02:00:00Z");
+  const env = { DB: fakeDb, GEMINI_API_KEY: "test-key", HF_DAILY_LIMIT: "1" };
+  const req = (body) =>
+    new Request("https://x/api/council", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  // Invalid symbol rejected
+  assert.equal((await handleCouncilPost(req({ symbol: "无效" }), env, { now })).status, 400);
+
+  // First live request succeeds and consumes the 1 daily slot
+  let geminiCalls = 0;
+  const deps = {
+    now,
+    loadChart: async () => ({ name: "Palantir", bars: [], insider: [] }),
+    loadFundamentals: async () => ({ fund: { roe_pct: 18.2 }, companyName: "Palantir", marketCap: 1e11 }),
+    callGemini: async () => {
+      geminiCalls += 1;
+      return {
+        model: "gemini-3.7-flash",
+        raw: {
+          agents: [
+            { id: "buffett", signal: "看多", confidence: 80, reasoning: "粘性强" },
+            { id: "graham", signal: "看空", confidence: 75, reasoning: "估值偏贵" },
+            { id: "lynch", signal: "看多", confidence: 85, reasoning: "高成长" },
+            { id: "burry", signal: "看空", confidence: 70, reasoning: "泡沫风险" },
+            { id: "technical", signal: "看多", confidence: 78, reasoning: "趋势强劲" },
+          ],
+          pm_confidence: 64,
+          pm_verdict: "成长与估值存在明显分歧。",
+        },
+      };
+    },
+  };
+
+  const r1 = await handleCouncilPost(req({ symbol: "pltr" }), env, deps);
+  assert.equal(r1.status, 200);
+  const j1 = await r1.json();
+  assert.equal(j1.cached, false);
+  assert.equal(j1.row.consensus, "分歧");
+  assert.equal(j1.remaining, 0);
+  assert.equal(geminiCalls, 1);
+
+  // Asking the same stock again today hits same-day cache without spending quota
+  const r2 = await handleCouncilPost(req({ symbol: "PLTR" }), env, deps);
+  assert.equal(r2.status, 200);
+  assert.equal((await r2.json()).cached, true);
+  assert.equal(geminiCalls, 1);
+
+  // Asking a DIFFERENT stock after quota is exhausted returns 429
+  const r3 = await handleCouncilPost(req({ symbol: "AAPL" }), env, deps);
+  assert.equal(r3.status, 429);
+
+  // GET /api/council reflects 0 remaining
+  const q = await (await handleQuotaGet(env, now)).json();
+  assert.deepEqual({ limit: q.limit, used: q.used, remaining: q.remaining }, { limit: 1, used: 1, remaining: 0 });
 });
