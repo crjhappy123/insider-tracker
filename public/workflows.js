@@ -133,6 +133,61 @@
       '<a href="https://github.com/' + esc(data.repo) + '/actions" target="_blank" rel="noopener">打开 GitHub Actions ↗</a></div>';
   }
 
+  function mergeRuns(runs) {
+    if (!data || !Array.isArray(runs) || !runs.length) return;
+    var latest = {};
+    for (var i = 0; i < runs.length; i++) {
+      var r = runs[i];
+      var file = String((r && r.path) || "").split("/").pop();
+      if (file && !latest[file]) latest[file] = r;
+    }
+    data.workflows.forEach(function (w) {
+      var r = latest[w.file];
+      if (!r) return;
+      var st = r.status || null;
+      var c = r.conclusion || null;
+      if (st === "in_progress" || st === "queued" || st === "waiting" || st === "pending") w.state = "running";
+      else if (c === "success") w.state = "success";
+      else if (c === "failure" || c === "timed_out" || c === "action_required") w.state = "failure";
+      else if (c) w.state = c;
+      w.started_at = r.run_started_at || r.created_at || null;
+      w.finished_at = r.updated_at || null;
+      if (r.html_url) w.url = r.html_url;
+    });
+    data.live = true;
+    render();
+  }
+
+  // Cloudflare egress IPs share GitHub's anonymous 60/hr limit; when the edge
+  // endpoint reports live=false, fall back to a browser-side public fetch
+  // (cached 3 minutes in sessionStorage so navigating pages costs 1 call).
+  function hydrateFromGitHub() {
+    if (!data || data.live || !data.repo) return;
+    var CACHE_KEY = "rudy-wf-runs-v1";
+    try {
+      var raw = sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        var cached = JSON.parse(raw);
+        if (cached && Date.now() - cached.at < 180000 && Array.isArray(cached.runs)) {
+          mergeRuns(cached.runs);
+          return;
+        }
+      }
+    } catch (e) {}
+    fetch("https://api.github.com/repos/" + data.repo + "/actions/runs?per_page=50", {
+      headers: { Accept: "application/vnd.github+json" },
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !Array.isArray(j.workflow_runs)) return;
+        try {
+          sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), runs: j.workflow_runs }));
+        } catch (e) {}
+        mergeRuns(j.workflow_runs);
+      })
+      .catch(function () {});
+  }
+
   fetch("/api/workflows")
     .then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -141,6 +196,7 @@
     .then(function (j) {
       data = j;
       render();
+      if (!data.live) hydrateFromGitHub();
       setInterval(render, 60000);
     })
     .catch(function () {

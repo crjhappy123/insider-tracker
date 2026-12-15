@@ -928,7 +928,7 @@ ${THEME_BOOT}
 ${PAGE_SCRIPT}
 <script src="/chart.js?v=8" defer></script>
 <script src="/ratings.js?v=1" defer></script>
-<script src="/workflows.js?v=1" defer></script>
+<script src="/workflows.js?v=2" defer></script>
 </body></html>`;
 }
 
